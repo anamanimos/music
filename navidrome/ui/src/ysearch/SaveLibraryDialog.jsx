@@ -184,7 +184,8 @@ const SaveLibraryDialog = ({ item, onClose, onQueued }) => {
   const [downloading, setDownloading] = useState(false)
   const [error, setError] = useState('')
   const [candidates, setCandidates] = useState([])
-  const [selectedCandIdx, setSelectedCandIdx] = useState(0)
+  const [selectedCandIdx, setSelectedCandIdx] = useState(-1)
+  const [youtubeMeta, setYoutubeMeta] = useState(null)
 
   const [form, setForm] = useState({
     title: '',
@@ -204,8 +205,8 @@ const SaveLibraryDialog = ({ item, onClose, onQueued }) => {
     setLoadingMeta(true)
     setError('')
     setCandidates([])
-    setSelectedCandIdx(0)
-    setForm({
+    setSelectedCandIdx(-1)
+    const initialForm = {
       title: item.title || '',
       artist: item.channelTitle || '',
       album_artist: item.channelTitle || '',
@@ -215,7 +216,9 @@ const SaveLibraryDialog = ({ item, onClose, onQueued }) => {
       fallback_cover_url: item.thumbnailUrl || '',
       duration: item.lengthText || '',
       source: 'youtube',
-    })
+    }
+    setYoutubeMeta(initialForm)
+    setForm(initialForm)
 
     ytm3Request('metadata', {
       method: 'POST',
@@ -224,7 +227,7 @@ const SaveLibraryDialog = ({ item, onClose, onQueued }) => {
     })
       .then((meta) => {
         if (!active) return
-        setForm({
+        const resolved = {
           title: meta.title || item.title || '',
           artist: meta.artist || '',
           album_artist: meta.album_artist || meta.artist || '',
@@ -235,7 +238,9 @@ const SaveLibraryDialog = ({ item, onClose, onQueued }) => {
             meta.fallback_cover_url || item.thumbnailUrl || '',
           duration: meta.duration || item.lengthText || '',
           source: meta.source || 'youtube',
-        })
+        }
+        setYoutubeMeta(resolved)
+        setForm(resolved)
         setCandidates(meta.candidates || [])
       })
       .catch((err) => {
@@ -253,6 +258,13 @@ const SaveLibraryDialog = ({ item, onClose, onQueued }) => {
   const updateField = (key) => (e) => {
     const val = e.target.value
     setForm((prev) => ({ ...prev, [key]: val }))
+  }
+
+  const applyYoutubeOriginal = () => {
+    setSelectedCandIdx(-1)
+    if (youtubeMeta) {
+      setForm(youtubeMeta)
+    }
   }
 
   const applyCandidate = (cand, idx) => {
@@ -349,9 +361,7 @@ const SaveLibraryDialog = ({ item, onClose, onQueued }) => {
                   size={28}
                   style={{ color: STUDIO_TOKENS.primary }}
                 />
-                <span>
-                  Fetching YouTube &amp; MusicBrainz metadata + Cover Art...
-                </span>
+                <span>Fetching YouTube metadata &amp; Cover Art...</span>
               </div>
             ) : (
               <>
@@ -388,6 +398,17 @@ const SaveLibraryDialog = ({ item, onClose, onQueued }) => {
                     </p>
                     {candidates.length > 0 && (
                       <div className={classes.candidatesWrap}>
+                        <button
+                          type="button"
+                          className={`${classes.candChip} ${
+                            selectedCandIdx === -1
+                              ? classes.candChipActive
+                              : ''
+                          }`}
+                          onClick={applyYoutubeOriginal}
+                        >
+                          YouTube Original
+                        </button>
                         {candidates.map((cand, idx) => (
                           <button
                             key={`${cand.release_id}-${idx}`}

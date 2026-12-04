@@ -10,7 +10,7 @@ from flask import Flask, request, jsonify, send_from_directory, send_file
 from flask_cors import CORS
 import yt_dlp
 from imageio_ffmpeg import get_ffmpeg_exe
-from metadata import enrich_metadata, tag_and_save_mp3
+from metadata import enrich_metadata, parse_youtube_metadata, tag_and_save_mp3
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -322,19 +322,19 @@ def _process_queue_job(job):
         if job.get("auto_enrich"):
             _update_job(job_id, status="enriching")
             info = _extract_info(url)
-            enriched, _ = enrich_metadata(info)
+            yt_meta = parse_youtube_metadata(info)
             meta_overrides = {
-                "title": enriched.get("title") or meta_overrides.get("title"),
-                "artist": enriched.get("artist") or meta_overrides.get("artist"),
-                "album_artist": enriched.get("album_artist")
-                or enriched.get("artist")
+                "title": yt_meta.get("title") or meta_overrides.get("title"),
+                "artist": yt_meta.get("artist") or meta_overrides.get("artist"),
+                "album_artist": yt_meta.get("album_artist")
+                or yt_meta.get("artist")
                 or meta_overrides.get("album_artist"),
-                "album": enriched.get("album") or "Singles",
-                "year": enriched.get("year") or "",
-                "cover_url": enriched.get("cover_url")
+                "album": yt_meta.get("album") or meta_overrides.get("album") or "Singles",
+                "year": yt_meta.get("year") or meta_overrides.get("year") or "",
+                "cover_url": yt_meta.get("cover_url")
                 or meta_overrides.get("cover_url")
                 or "",
-                "fallback_cover_url": enriched.get("fallback_cover_url")
+                "fallback_cover_url": yt_meta.get("fallback_cover_url")
                 or meta_overrides.get("fallback_cover_url")
                 or "",
             }

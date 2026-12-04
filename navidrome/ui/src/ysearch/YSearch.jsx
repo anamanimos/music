@@ -530,7 +530,7 @@ const YSearch = () => {
         </div>
         <p className={classes.subtitle}>
           Search YouTube tracks, check local availability, and queue downloads
-          with MusicBrainz metadata, Cover Art &amp; ID3 tags.
+          with YouTube metadata, Cover Art &amp; ID3 tags.
         </p>
       </div>
 

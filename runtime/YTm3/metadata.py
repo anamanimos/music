@@ -2,6 +2,7 @@ import io
 import os
 import re
 import shutil
+from difflib import SequenceMatcher
 import requests
 from PIL import Image
 from mutagen.id3 import ID3, ID3NoHeaderError, TIT2, TPE1, TPE2, TALB, TDRC, APIC
@@ -59,6 +60,21 @@ def extract_year(info):
     return ""
 
 
+def _norm_cmp(value):
+    text = re.sub(r"[^a-z0-9\s]+", " ", (value or "").lower())
+    return re.sub(r"\s{2,}", " ", text).strip()
+
+
+def _similar_entity(a, b, threshold=0.8):
+    na = _norm_cmp(a)
+    nb = _norm_cmp(b)
+    if not na or not nb:
+        return False
+    if na == nb or na in nb or nb in na:
+        return True
+    return SequenceMatcher(None, na, nb).ratio() >= threshold
+
+
 def parse_youtube_metadata(info):
     raw_title = info.get("title") or ""
     uploader = clean_uploader(info.get("uploader") or info.get("channel") or "")
@@ -74,8 +90,19 @@ def parse_youtube_metadata(info):
         cleaned = clean_text(raw_title)
         parts = re.split(r"\s+[-–—]\s+", cleaned, maxsplit=1)
         if len(parts) == 2 and parts[0].strip() and parts[1].strip():
-            artist = artist or parts[0].strip()
-            title = title or parts[1].strip()
+            left = parts[0].strip()
+            right = parts[1].strip()
+            # Handle "Title - Artist" videos when right side clearly matches channel/uploader
+            if (
+                uploader
+                and _similar_entity(right, uploader, threshold=0.75)
+                and not _similar_entity(left, uploader, threshold=0.75)
+            ):
+                title = title or left
+                artist = artist or right
+            else:
+                artist = artist or left
+                title = title or right
         else:
             title = title or cleaned or raw_title or "Unknown Title"
             artist = artist or uploader or "Unknown Artist"
@@ -140,29 +167,22 @@ def _build_candidate(rec, rel):
 
 
 def lookup_musicbrainz(artist, title):
-    if not title:
+    if not title or not artist or artist.lower() == "unknown artist":
         return None, []
 
-    queries = []
-    if artist and artist.lower() != "unknown artist":
-        queries.append(f'recording:"{title}" AND artist:"{artist}"')
-    queries.append(f'recording:"{title}"')
-
-    recordings = []
-    for query in queries:
-        try:
-            resp = requests.get(
-                "https://musicbrainz.org/ws/2/recording/",
-                params={"query": query, "fmt": "json", "limit": 5},
-                headers=MB_HEADERS,
-                timeout=6,
-            )
-            if resp.status_code == 200:
-                recordings = resp.json().get("recordings") or []
-                if recordings:
-                    break
-        except requests.RequestException:
-            continue
+    query = f'recording:"{title}" AND artist:"{artist}"'
+    try:
+        resp = requests.get(
+            "https://musicbrainz.org/ws/2/recording/",
+            params={"query": query, "fmt": "json", "limit": 5},
+            headers=MB_HEADERS,
+            timeout=6,
+        )
+        recordings = (
+            (resp.json().get("recordings") or []) if resp.status_code == 200 else []
+        )
+    except requests.RequestException:
+        recordings = []
 
     if not recordings:
         return None, []
@@ -173,6 +193,10 @@ def lookup_musicbrainz(artist, title):
         releases = rec.get("releases") or [{}]
         for rel in releases[:2]:
             cand = _build_candidate(rec, rel)
+            if not _similar_entity(artist, cand["artist"], threshold=0.8):
+                continue
+            if not _similar_entity(title, cand["title"], threshold=0.8):
+                continue
             key = (cand["title"].lower(), cand["artist"].lower(), cand["album"].lower())
             if not cand["title"] or not cand["album"] or key in seen:
                 continue
@@ -197,23 +221,10 @@ def lookup_musicbrainz(artist, title):
 
 
 def enrich_metadata(info):
+    """Use authentic YouTube metadata by default; only attach strictly verified optional candidates."""
     base = parse_youtube_metadata(info)
-    best, candidates = lookup_musicbrainz(base["artist"], base["title"])
-    if best:
-        merged = {
-            **base,
-            "title": best["title"] or base["title"],
-            "artist": best["artist"] or base["artist"],
-            "album_artist": best["album_artist"] or base["album_artist"],
-            "album": best["album"] or base["album"],
-            "year": best["year"] or base["year"],
-            "cover_url": best["cover_url"] or base["cover_url"],
-            "source": "musicbrainz",
-        }
-    else:
-        merged = base
-
-    return merged, candidates
+    _, candidates = lookup_musicbrainz(base["artist"], base["title"])
+    return dict(base), candidates
 
 
 def fetch_square_cover_bytes(cover_url, fallback_url=""):
