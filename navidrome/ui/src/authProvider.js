@@ -19,7 +19,11 @@ function storeAuthenticationInfo(authInfo) {
   localStorage.setItem('userId', authInfo.id)
   localStorage.setItem('name', authInfo.name)
   localStorage.setItem('username', authInfo.username)
-  authInfo.avatar && localStorage.setItem('avatar', authInfo.avatar)
+  if (authInfo.avatar) {
+    localStorage.setItem('avatar', authInfo.avatar)
+  } else {
+    localStorage.removeItem('avatar')
+  }
   localStorage.setItem('role', authInfo.isAdmin ? 'admin' : 'regular')
   localStorage.setItem('subsonic-salt', authInfo.subsonicSalt)
   localStorage.setItem('subsonic-token', authInfo.subsonicToken)
@@ -36,17 +40,26 @@ const isNetworkError = (error) => {
 }
 
 const authProvider = {
-  login: ({ username, password }) => {
-    let url = baseUrl('/auth/login')
-    if (config.firstTime) {
-      url = baseUrl('/auth/createAdmin')
+  login: ({ username, password, ssoCode }) => {
+    let request
+    if (ssoCode) {
+      request = new Request('/sso-api/exchange', {
+        method: 'POST',
+        body: JSON.stringify({ code: ssoCode }),
+        headers: new Headers({ 'Content-Type': 'application/json' }),
+      })
+    } else {
+      let url = baseUrl('/auth/login')
+      if (config.firstTime) {
+        url = baseUrl('/auth/createAdmin')
+      }
+      const trimmedUsername = (username || '').trim()
+      request = new Request(url, {
+        method: 'POST',
+        body: JSON.stringify({ username: trimmedUsername, password }),
+        headers: new Headers({ 'Content-Type': 'application/json' }),
+      })
     }
-    const trimmedUsername = (username || '').trim()
-    const request = new Request(url, {
-      method: 'POST',
-      body: JSON.stringify({ username: trimmedUsername, password }),
-      headers: new Headers({ 'Content-Type': 'application/json' }),
-    })
     return fetch(request)
       .then(async (response) => {
         if (response.status < 200 || response.status >= 300) {

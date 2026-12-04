@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useEffect } from 'react'
+import React, { useState, useCallback, useEffect, useRef } from 'react'
 import PropTypes from 'prop-types'
 import { Field, Form } from 'react-final-form'
 import { useDispatch } from 'react-redux'
@@ -14,6 +14,7 @@ import TextField from '@material-ui/core/TextField'
 import GraphicEqIcon from '@material-ui/icons/GraphicEq'
 import Visibility from '@material-ui/icons/Visibility'
 import VisibilityOff from '@material-ui/icons/VisibilityOff'
+import VerifiedUserIcon from '@material-ui/icons/VerifiedUser'
 import { ThemeProvider, makeStyles } from '@material-ui/core/styles'
 import {
   createMuiTheme,
@@ -187,6 +188,45 @@ const useStyles = makeStyles(
         color: '#A3A3A3',
       },
     },
+    ssoDivider: {
+      display: 'flex',
+      alignItems: 'center',
+      gap: 12,
+      color: '#A3A3A3',
+      fontSize: 12,
+      fontFamily: '"Instrument Sans", sans-serif',
+      '&::before, &::after': {
+        content: '""',
+        flex: 1,
+        height: 1,
+        backgroundColor: '#2A2A2A',
+      },
+    },
+    ssoButton: {
+      borderRadius: 9999,
+      backgroundColor: '#121212',
+      color: '#FFFFFF',
+      border: '1px solid #2A2A2A',
+      padding: '11px 20px',
+      fontFamily: '"Instrument Sans", sans-serif',
+      fontWeight: 600,
+      fontSize: 14,
+      textTransform: 'none',
+      gap: 8,
+      '&:hover': {
+        backgroundColor: '#242424',
+        borderColor: '#FF6600',
+      },
+      '&.Mui-disabled': {
+        backgroundColor: '#121212',
+        color: '#A3A3A3',
+        borderColor: '#2A2A2A',
+      },
+    },
+    ssoIcon: {
+      color: '#FF6600',
+      fontSize: 18,
+    },
     message: {
       marginTop: 4,
       textAlign: 'center',
@@ -261,13 +301,21 @@ const PasswordInput = ({
   )
 }
 
-const FormLogin = ({ loading, handleSubmit, validate }) => {
+const FormLogin = ({
+  loading,
+  ssoLoading,
+  ssoConfig,
+  onSsoLogin,
+  handleSubmit,
+  validate,
+}) => {
   const translate = useTranslate()
   const classes = useStyles()
   const hostLabel =
     typeof window !== 'undefined' && window.location?.host
       ? window.location.host
       : 'music.test'
+  const isBusy = loading || ssoLoading
 
   return (
     <Form
@@ -305,7 +353,7 @@ const FormLogin = ({ loading, handleSubmit, validate }) => {
                     name="username"
                     component={renderInput}
                     label={translate('ra.auth.username')}
-                    disabled={loading}
+                    disabled={isBusy}
                     spellCheck={false}
                   />
                 </div>
@@ -314,7 +362,7 @@ const FormLogin = ({ loading, handleSubmit, validate }) => {
                     name="password"
                     component={PasswordInput}
                     label={translate('ra.auth.password')}
-                    disabled={loading}
+                    disabled={isBusy}
                   />
                 </div>
               </div>
@@ -323,7 +371,7 @@ const FormLogin = ({ loading, handleSubmit, validate }) => {
                   variant="contained"
                   type="submit"
                   color="primary"
-                  disabled={loading}
+                  disabled={isBusy}
                   className={classes.button}
                   fullWidth
                 >
@@ -337,6 +385,34 @@ const FormLogin = ({ loading, handleSubmit, validate }) => {
                   {translate('ra.auth.sign_in')}
                 </Button>
               </CardActions>
+              {ssoConfig && (
+                <>
+                  <div className={classes.ssoDivider}>atau</div>
+                  <Button
+                    variant="outlined"
+                    type="button"
+                    disabled={isBusy}
+                    onClick={onSsoLogin}
+                    className={classes.ssoButton}
+                    fullWidth
+                  >
+                    {ssoLoading ? (
+                      <CircularProgress
+                        size={18}
+                        thickness={2}
+                        style={{ color: '#FF6600', marginRight: 8 }}
+                      />
+                    ) : (
+                      <VerifiedUserIcon className={classes.ssoIcon} />
+                    )}
+                    <span>
+                      {ssoLoading
+                        ? 'Memverifikasi SSO...'
+                        : `Masuk dengan ${ssoConfig.providerName || 'Damai Jaya SSO'}`}
+                    </span>
+                  </Button>
+                </>
+              )}
             </Card>
             <Notification />
           </div>
@@ -482,18 +558,82 @@ const FormSignUp = ({ loading, handleSubmit, validate }) => {
 
 const Login = ({ location }) => {
   const [loading, setLoading] = useState(false)
+  const [ssoLoading, setSsoLoading] = useState(false)
+  const [ssoConfig, setSsoConfig] = useState(null)
   const translate = useTranslate()
   const notify = useNotify()
   const login = useLogin()
   const dispatch = useDispatch()
   const checkAuth = useCheckAuth()
   const history = useHistory()
+  const handledSsoCodeRef = useRef('')
 
   useEffect(() => {
+    let active = true
+    fetch('/sso-api/config', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (active && data) {
+          setSsoConfig(data)
+        }
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [])
+
+  useEffect(() => {
+    const rawSearch =
+      location?.search ||
+      (window.location.hash.includes('?')
+        ? window.location.hash.slice(window.location.hash.indexOf('?'))
+        : '')
+    const params = new URLSearchParams(rawSearch)
+    const ssoCode = params.get('sso_code')
+    const ssoError = params.get('sso_error')
+
+    if (ssoError) {
+      notify(ssoError, 'warning')
+      history.replace('/login')
+      return
+    }
+
+    if (ssoCode) {
+      if (handledSsoCodeRef.current === ssoCode) return
+      handledSsoCodeRef.current = ssoCode
+      setSsoLoading(true)
+      dispatch(clearQueue())
+      login({ ssoCode }, '/')
+        .catch((error) => {
+          setSsoLoading(false)
+          history.replace('/login')
+          notify(
+            error?.message || 'Gagal menyelesaikan login SSO Damai Jaya.',
+            'warning',
+          )
+        })
+      return
+    }
+
     checkAuth({}, false)
       .then(() => history.replace('/'))
       .catch(() => {})
-  }, [checkAuth, history])
+  }, [checkAuth, dispatch, history, location, login, notify])
+
+  const handleSsoLogin = useCallback(() => {
+    if (!ssoConfig) return
+    if (!ssoConfig.enabled) {
+      notify(
+        'SSO Damai Jaya belum diaktifkan. Daftarkan App UUID terlebih dahulu.',
+        'warning',
+      )
+      return
+    }
+    setSsoLoading(true)
+    const uiPath = encodeURIComponent(window.location.pathname || '/')
+    window.location.href = `${ssoConfig.loginUrl || '/sso-api/login'}?ui_path=${uiPath}`
+  }, [notify, ssoConfig])
 
   const handleSubmit = useCallback(
     (auth) => {
@@ -562,6 +702,9 @@ const Login = ({ location }) => {
       handleSubmit={handleSubmit}
       validate={validateLogin}
       loading={loading}
+      ssoLoading={ssoLoading}
+      ssoConfig={ssoConfig}
+      onSsoLogin={handleSsoLogin}
     />
   )
 }

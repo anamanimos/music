@@ -3,3 +3,8 @@ Port = 4533
 MusicFolder = "D:/laragon/www/music/library"
 DataFolder = "D:/laragon/www/music/runtime/data"
 DefaultTheme = "Navidrome Studio"
+
+[ExtAuth]
+TrustedSources = "127.0.0.1/32,::1/128"
+UserHeader = "X-Sevencols-Sso-User"
+
