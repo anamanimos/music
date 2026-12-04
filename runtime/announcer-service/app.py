@@ -1,5 +1,7 @@
 import asyncio
 import os
+import queue
+import re
 import sqlite3
 import tempfile
 import threading
@@ -24,6 +26,8 @@ AUDIO_DIR = os.path.join(tempfile.gettempdir(), "navidrome_announcer_audio")
 os.makedirs(AUDIO_DIR, exist_ok=True)
 AUDIO_TTL_SECONDS = 3600
 MAX_EVENTS = 50
+MAX_TEXT_CHARS = int(os.environ.get("ANNOUNCER_MAX_CHARS", "4000"))
+CHUNK_MAX_CHARS = int(os.environ.get("ANNOUNCER_CHUNK_CHARS", "220"))
 
 WORK_TZ_NAME = os.environ.get("ANNOUNCER_TZ", "Asia/Jakarta")
 WORK_START_STR = os.environ.get("ANNOUNCER_WORK_START", "08:00")
@@ -35,11 +39,18 @@ WORK_DAYS = {
 }
 SUMMARY_THRESHOLD = int(os.environ.get("ANNOUNCER_SUMMARY_THRESHOLD", "3"))
 
+ABBREVIATIONS = {
+    "no", "jl", "jln", "rp", "bpk", "ibu", "pt", "cv", "ud", "tbk",
+    "sdr", "sdri", "dr", "drg", "prof", "kh", "hj", "h", "dll", "dsb",
+    "dst", "dkk", "tsb", "tgl", "hal", "an", "co", "ltd", "inc", "mr",
+    "mrs", "ms", "st", "kec", "kab", "kel", "rt", "rw",
+}
+
 app = Flask(__name__)
 
 EVENTS_LOCK = threading.Lock()
 RELEASE_LOCK = threading.Lock()
-SYNTH_LOCK = threading.Lock()
+SYNTH_QUEUE = queue.Queue()
 EVENTS = []
 
 
@@ -166,6 +177,100 @@ def _prune_old_audio():
 threading.Thread(target=_prune_old_audio, daemon=True).start()
 
 
+def _split_sentences(paragraph):
+    sentences = []
+    start = 0
+    n = len(paragraph)
+    i = 0
+    while i < n:
+        ch = paragraph[i]
+        if ch in ".!?;" and (i + 1 == n or paragraph[i + 1].isspace()):
+            is_abbrev = False
+            if ch == ".":
+                token_match = re.search(r"([A-Za-z]+)\.$", paragraph[start : i + 1])
+                if token_match and token_match.group(1).lower() in ABBREVIATIONS:
+                    is_abbrev = True
+                elif i > start and paragraph[i - 1].isdigit() and i + 1 < n and paragraph[i + 1].isdigit():
+                    is_abbrev = True
+            if not is_abbrev:
+                piece = paragraph[start : i + 1].strip()
+                if piece:
+                    sentences.append(piece)
+                start = i + 1
+                while start < n and paragraph[start].isspace():
+                    start += 1
+                i = start
+                continue
+        i += 1
+    tail = paragraph[start:].strip()
+    if tail:
+        sentences.append(tail)
+    return sentences
+
+
+def _split_long_clause(text, max_chars):
+    """Split an oversized sentence cleanly at clause punctuation, then word boundaries."""
+    pieces = []
+    remaining = text.strip()
+    while len(remaining) > max_chars:
+        window = remaining[: max_chars + 1]
+        cut = -1
+
+        # Prefer natural pauses: comma/semicolon/colon/dash near the back half
+        for sep in (", ", "; ", ": ", " - ", " | ", " / "):
+            idx = window.rfind(sep, max_chars // 3)
+            if idx != -1:
+                cut = max(cut, idx + len(sep.rstrip()))
+
+        # Fallback: clean word boundary
+        if cut <= 0:
+            space_idx = window.rfind(" ")
+            cut = space_idx if space_idx > 0 else max_chars
+
+        chunk = remaining[:cut].strip()
+        if chunk:
+            pieces.append(chunk)
+        remaining = remaining[cut:].lstrip(" ,;:-|/").strip()
+
+    if remaining:
+        pieces.append(remaining)
+    return pieces
+
+
+def split_text_smartly(text, max_chars=CHUNK_MAX_CHARS):
+    """Split long announcement text at paragraph, sentence, clause, then word boundaries."""
+    cleaned_lines = [
+        re.sub(r"[ \t]+", " ", line).strip()
+        for line in str(text or "").splitlines()
+    ]
+    paragraphs = [line for line in cleaned_lines if line]
+    if not paragraphs:
+        return []
+
+    units = []
+    for para in paragraphs:
+        for sent in _split_sentences(para):
+            if len(sent) <= max_chars:
+                units.append(sent)
+            else:
+                units.extend(_split_long_clause(sent, max_chars))
+
+    # Merge short adjacent units up to max_chars for natural speech pacing
+    chunks = []
+    current = ""
+    for unit in units:
+        if not current:
+            current = unit
+        elif len(current) + 1 + len(unit) <= max_chars:
+            current = f"{current} {unit}"
+        else:
+            chunks.append(current)
+            current = unit
+    if current:
+        chunks.append(current)
+    return [c for c in chunks if any(ch.isalnum() for ch in c)]
+
+
 def _build_text_from_payload(data):
     text = (data.get("text") or data.get("message") or "").strip()
     if text:
@@ -186,41 +291,108 @@ def _build_text_from_payload(data):
 
 
 async def _synthesize_mp3(text, voice, rate, out_path):
-    communicate = edge_tts.Communicate(text=text, voice=voice, rate=rate)
-    await communicate.save(out_path)
+    last_exc = None
+    for attempt in range(2):
+        try:
+            communicate = edge_tts.Communicate(text=text, voice=voice, rate=rate)
+            await communicate.save(out_path)
+            return
+        except Exception as exc:
+            last_exc = exc
+            if attempt == 0:
+                await asyncio.sleep(0.35)
+    raise last_exc
 
 
-def _generate_audio(text, voice, rate, out_path):
+async def _synthesize_group_audio(chunks, voice, rate):
+    sem = asyncio.Semaphore(3)
+    jobs = [(uuid.uuid4().hex, chunk_text) for chunk_text in chunks]
+
+    async def run_one(audio_id, chunk_text):
+        out_path = os.path.join(AUDIO_DIR, f"{audio_id}.mp3")
+        async with sem:
+            await _synthesize_mp3(chunk_text, voice, rate, out_path)
+        return audio_id, chunk_text
+
+    return await asyncio.gather(*(run_one(aid, txt) for aid, txt in jobs))
+
+
+def _process_group_sync(job):
     loop = asyncio.new_event_loop()
     try:
         asyncio.set_event_loop(loop)
-        loop.run_until_complete(_synthesize_mp3(text, voice, rate, out_path))
+        results = loop.run_until_complete(
+            _synthesize_group_audio(job["chunks"], job["voice"], job["rate"])
+        )
     finally:
         loop.close()
 
-
-def _enqueue_live_announcement(text, voice, rate, chime, held_digest=False):
-    audio_id = uuid.uuid4().hex
-    out_path = os.path.join(AUDIO_DIR, f"{audio_id}.mp3")
-    with SYNTH_LOCK:
-        _generate_audio(text, voice, rate, out_path)
-
-        with EVENTS_LOCK:
+    total_parts = len(results)
+    created_ts = time.time()
+    emitted = []
+    with EVENTS_LOCK:
+        for idx, (audio_id, chunk_text) in enumerate(results, start=1):
             seq = _next_seq()
             event = {
                 "seq": seq,
                 "id": audio_id,
-                "text": text,
-                "voice": voice,
-                "chime": chime,
+                "text": chunk_text,
+                "group_id": job["group_id"],
+                "group_text": job["full_text"],
+                "part_index": idx,
+                "part_count": total_parts,
+                "voice": job["voice"],
+                "chime": job["chime"] if idx == 1 else False,
                 "audio_url": f"/announce-api/audio/{audio_id}.mp3",
-                "created_at": time.time(),
-                "held_digest": held_digest,
+                "created_at": created_ts,
+                "held_digest": job["held_digest"],
             }
             EVENTS.append(event)
-            if len(EVENTS) > MAX_EVENTS:
-                del EVENTS[: len(EVENTS) - MAX_EVENTS]
-    return event
+            emitted.append(event)
+        if len(EVENTS) > MAX_EVENTS:
+            del EVENTS[: len(EVENTS) - MAX_EVENTS]
+    return emitted
+
+
+def _synth_worker():
+    while True:
+        job = SYNTH_QUEUE.get()
+        try:
+            _process_group_sync(job)
+        except Exception as exc:
+            print(f"[announcer] Synth worker error: {exc}", flush=True)
+        finally:
+            SYNTH_QUEUE.task_done()
+
+
+threading.Thread(target=_synth_worker, daemon=True).start()
+
+
+def _enqueue_announcement_async(text, voice, rate, chime, held_digest=False):
+    chunks = split_text_smartly(text, CHUNK_MAX_CHARS)
+    if not chunks:
+        return None
+    group_id = uuid.uuid4().hex
+    SYNTH_QUEUE.put(
+        {
+            "group_id": group_id,
+            "full_text": text,
+            "chunks": chunks,
+            "voice": voice,
+            "rate": rate,
+            "chime": bool(chime),
+            "held_digest": bool(held_digest),
+        }
+    )
+    return {
+        "group_id": group_id,
+        "text": text,
+        "chunks": len(chunks),
+        "chunk_texts": chunks,
+        "voice": voice,
+        "chime": bool(chime),
+        "held_digest": bool(held_digest),
+    }
 
 
 def _flush_held_orders_if_ready(now_dt=None):
@@ -244,33 +416,29 @@ def _flush_held_orders_if_ready(now_dt=None):
         released = []
         if len(rows) <= SUMMARY_THRESHOLD:
             for row in rows:
-                try:
-                    evt = _enqueue_live_announcement(
-                        row["text"],
-                        row["voice"],
-                        row["rate"],
-                        bool(row["chime"]),
-                        held_digest=True,
-                    )
-                    released.append(evt)
-                except Exception:
-                    continue
+                info = _enqueue_announcement_async(
+                    row["text"],
+                    row["voice"],
+                    row["rate"],
+                    bool(row["chime"]),
+                    held_digest=True,
+                )
+                if info:
+                    released.append(info)
         else:
             summary_text = (
                 f"Selamat pagi, terdapat {len(rows)} order baru masuk di luar jam kerja. "
                 "Silakan cek daftar pesanan."
             )
-            try:
-                evt = _enqueue_live_announcement(
-                    summary_text,
-                    DEFAULT_VOICE,
-                    "+0%",
-                    True,
-                    held_digest=True,
-                )
-                released.append(evt)
-            except Exception:
-                pass
+            info = _enqueue_announcement_async(
+                summary_text,
+                DEFAULT_VOICE,
+                "+0%",
+                True,
+                held_digest=True,
+            )
+            if info:
+                released.append(info)
         return released
 
 
@@ -293,6 +461,9 @@ def health():
             "default_voice": DEFAULT_VOICE,
             "within_working_hours": is_within_working_hours(),
             "held_count": _count_held_orders(),
+            "queue_depth": SYNTH_QUEUE.qsize(),
+            "chunk_max_chars": CHUNK_MAX_CHARS,
+            "max_text_chars": MAX_TEXT_CHARS,
             "work_schedule": _work_schedule_payload(),
         }
     )
@@ -339,8 +510,8 @@ def notify():
     text = _build_text_from_payload(payload)
     if not text:
         return jsonify({"error": "text (or customer/item) is required"}), 400
-    if len(text) > 500:
-        text = text[:500]
+    if len(text) > MAX_TEXT_CHARS:
+        text = text[:MAX_TEXT_CHARS]
 
     voice = (payload.get("voice") or DEFAULT_VOICE).strip()
     if voice not in ALLOWED_VOICES:
@@ -358,6 +529,7 @@ def notify():
                 {
                     "ok": True,
                     "held": True,
+                    "queued": False,
                     "status": "held_offhours",
                     "held_count": held_count,
                     "text": text,
@@ -373,22 +545,22 @@ def notify():
     if in_hours:
         _flush_held_orders_if_ready()
 
-    try:
-        event = _enqueue_live_announcement(text, voice, rate, chime)
-    except Exception as exc:
-        return jsonify({"error": f"Edge TTS failed: {exc}"}), 500
+    queued_info = _enqueue_announcement_async(text, voice, rate, chime)
+    if not queued_info:
+        return jsonify({"error": "text contains no speakable content"}), 400
 
     return (
         jsonify(
             {
                 "ok": True,
                 "held": False,
-                "status": "announced",
+                "queued": True,
+                "status": "queued",
                 "within_working_hours": in_hours,
-                **event,
+                **queued_info,
             }
         ),
-        201,
+        202,
     )
 
 

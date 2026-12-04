@@ -5,6 +5,7 @@ const ANNOUNCER_ENABLED_KEY = 'nd_announcer_enabled'
 const ANNOUNCER_LAST_SEQ_KEY = 'nd_announcer_last_seq'
 const DUCK_VOLUME = 0.12
 const BETWEEN_ANNOUNCEMENTS_MS = 650
+const BETWEEN_PARTS_MS = 180
 const AUDIO_PLAY_TIMEOUT_MS = 25000
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -161,14 +162,20 @@ export function useOrderAnnouncer(audioInstance, isDuckingRef) {
       while (queueRef.current.length > 0) {
         const evt = queueRef.current.shift()
         if (spokenCount > 0) {
-          await sleep(BETWEEN_ANNOUNCEMENTS_MS)
+          const isContinuation = evt.part_index && evt.part_index > 1
+          await sleep(isContinuation ? BETWEEN_PARTS_MS : BETWEEN_ANNOUNCEMENTS_MS)
         }
         spokenCount += 1
 
-        notify(evt.text, 'info', {}, false, 8000)
-        window.dispatchEvent(
-          new CustomEvent('nd-announcement-received', { detail: evt }),
-        )
+        if (!evt.part_index || evt.part_index === 1) {
+          const displayText = evt.group_text || evt.text
+          notify(displayText, 'info', {}, false, 8000)
+          window.dispatchEvent(
+            new CustomEvent('nd-announcement-received', {
+              detail: { ...evt, text: displayText },
+            }),
+          )
+        }
 
         if (isAnnouncerEnabled()) {
           if (evt.chime !== false) {
