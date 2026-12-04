@@ -54,8 +54,33 @@ const AudioTitle = React.memo(({ audioInfo, gainInfo, isMobile }) => {
       : `/album/${song.albumId}/show`
 
   return (
-    <Link to={linkTo} className={className} ref={dragSongRef}>
-      <span>
+    <Link
+      to={linkTo}
+      className={className}
+      ref={dragSongRef}
+      style={
+        !isDesktop
+          ? {
+              display: 'flex',
+              flexDirection: 'column',
+              minWidth: 0,
+              lineHeight: 1.25,
+            }
+          : undefined
+      }
+    >
+      <span
+        style={
+          !isDesktop
+            ? {
+                display: 'block',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+              }
+            : undefined
+        }
+      >
         <span className={clsx(classes.songTitle, 'songTitle')}>{title}</span>
         {isDesktop && (
           <QualityInfo
@@ -66,16 +91,24 @@ const AudioTitle = React.memo(({ audioInfo, gainInfo, isMobile }) => {
           />
         )}
       </span>
-      {isMobile ? (
-        <>
-          <span className={classes.songInfo}>
-            <span className={'songArtist'}>{song.artist}</span>
-          </span>
-          <span className={clsx(classes.songInfo, classes.songAlbum)}>
-            <span className={'songAlbum'}>{song.album}</span>
-            {song.year ? ` - ${song.year}` : ''}
-          </span>
-        </>
+      {isMobile || !isDesktop ? (
+        <span
+          className={classes.songInfo}
+          style={
+            !isDesktop
+              ? {
+                  fontSize: 12,
+                  color: '#A3A3A3',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                }
+              : undefined
+          }
+        >
+          <span className={'songArtist'}>{song.artist}</span>
+          {song.album && isMobile && isDesktop ? ` - ${song.album}` : ''}
+        </span>
       ) : (
         <span className={classes.songInfo}>
           <span className={'songArtist'}>{song.artist}</span> -{' '}

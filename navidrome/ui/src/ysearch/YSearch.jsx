@@ -45,6 +45,10 @@ const useStyles = makeStyles((theme) => ({
     letterSpacing: '-0.6px',
     color: STUDIO_TOKENS.onSurface,
     margin: 0,
+    [theme.breakpoints.down('xs')]: {
+      fontSize: 24,
+      lineHeight: '32px',
+    },
   },
   badge: {
     fontFamily: '"Spline Sans Mono", monospace',
@@ -144,7 +148,9 @@ const useStyles = makeStyles((theme) => ({
       gridTemplateColumns: 'minmax(0, 1fr) 110px 160px',
     },
     [theme.breakpoints.down('xs')]: {
-      gridTemplateColumns: 'minmax(0, 1fr) 136px',
+      gridTemplateColumns: 'minmax(0, 1fr) 118px',
+      padding: '10px 12px',
+      gap: 8,
     },
   },
   row: {
@@ -165,7 +171,9 @@ const useStyles = makeStyles((theme) => ({
       gridTemplateColumns: 'minmax(0, 1fr) 110px 160px',
     },
     [theme.breakpoints.down('xs')]: {
-      gridTemplateColumns: 'minmax(0, 1fr) 136px',
+      gridTemplateColumns: 'minmax(0, 1fr) 118px',
+      padding: '10px 12px',
+      gap: 8,
     },
   },
   hideSm: {
@@ -271,6 +279,9 @@ const useStyles = makeStyles((theme) => ({
     alignItems: 'center',
     justifyContent: 'flex-end',
     gap: 8,
+    [theme.breakpoints.down('xs')]: {
+      gap: 6,
+    },
   },
   primaryActionBtn: {
     display: 'inline-flex',
@@ -295,6 +306,10 @@ const useStyles = makeStyles((theme) => ({
       backgroundColor: STUDIO_TOKENS.primaryMuted,
       color: STUDIO_TOKENS.primary,
       cursor: 'default',
+    },
+    [theme.breakpoints.down('xs')]: {
+      padding: '6px 10px',
+      gap: 4,
     },
   },
   playLocalBtn: {

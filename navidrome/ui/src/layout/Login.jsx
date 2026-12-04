@@ -39,6 +39,9 @@ const useStyles = makeStyles(
       alignItems: 'center',
       justifyContent: 'center',
       padding: 24,
+      [theme.breakpoints.down('xs')]: {
+        padding: 16,
+      },
       backgroundColor: '#0A0A0A',
       backgroundImage: config.loginBackgroundURL
         ? `linear-gradient(rgba(10,10,10,0.82), rgba(10,10,10,0.92)), url(${config.loginBackgroundURL})`
@@ -54,6 +57,9 @@ const useStyles = makeStyles(
       backgroundColor: '#1A1A1A',
       border: '1px solid #2A2A2A',
       padding: 32,
+      [theme.breakpoints.down('xs')]: {
+        padding: '24px 20px',
+      },
       boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.85)',
       display: 'flex',
       flexDirection: 'column',

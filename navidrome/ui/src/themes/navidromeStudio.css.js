@@ -141,6 +141,115 @@ const stylesheet = `
 .react-jinke-music-player-main .music-player-controller svg {
   color: #0A0A0A !important;
 }
+
+@media screen and (max-width: 810px) {
+  .react-jinke-music-player-main .music-player-panel {
+    height: auto !important;
+    min-height: 68px !important;
+    padding-bottom: env(safe-area-inset-bottom, 0px) !important;
+  }
+
+  .react-jinke-music-player-main .music-player-panel .panel-content {
+    padding: 8px 12px !important;
+    gap: 10px !important;
+    justify-content: space-between !important;
+    overflow: visible !important;
+  }
+
+  .react-jinke-music-player-main .music-player-panel .panel-content .img-content {
+    width: 44px !important;
+    height: 44px !important;
+    min-width: 44px !important;
+    flex-shrink: 0 !important;
+  }
+
+  .react-jinke-music-player-main .music-player-panel .panel-content .progress-bar-content {
+    display: flex !important;
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    overflow: hidden !important;
+  }
+
+  .react-jinke-music-player-main .music-player-panel .panel-content .progress-bar-content .audio-title {
+    font-size: 13px !important;
+    line-height: 1.25 !important;
+  }
+
+  .react-jinke-music-player-main .music-player-panel .panel-content .progress-bar-content .audio-main {
+    position: absolute !important;
+    top: -6px !important;
+    left: 0 !important;
+    right: 0 !important;
+    margin: 0 !important;
+    width: 100% !important;
+  }
+
+  .react-jinke-music-player-main .music-player-panel .panel-content .progress-bar-content .audio-main .current-time,
+  .react-jinke-music-player-main .music-player-panel .panel-content .progress-bar-content .audio-main .duration {
+    display: none !important;
+  }
+
+  .react-jinke-music-player-main .music-player-panel .panel-content .progress-bar-content .progress-bar {
+    margin: 0 !important;
+  }
+
+  .react-jinke-music-player-main .music-player-panel .panel-content .progress-bar-content .rc-slider-rail,
+  .react-jinke-music-player-main .music-player-panel .panel-content .progress-bar-content .rc-slider-track {
+    height: 3px !important;
+    border-radius: 0 !important;
+  }
+
+  .react-jinke-music-player-main .music-player-panel .panel-content .progress-bar-content .rc-slider-handle {
+    width: 10px !important;
+    height: 10px !important;
+    margin-top: -3.5px !important;
+  }
+
+  .react-jinke-music-player-main .music-player-panel .panel-content .player-content {
+    flex-basis: auto !important;
+    flex-shrink: 0 !important;
+    padding-left: 0 !important;
+    gap: 2px !important;
+  }
+
+  .react-jinke-music-player-main .music-player-panel .panel-content .player-content > .group {
+    margin: 0 2px !important;
+    flex: 0 0 auto !important;
+  }
+
+  .react-jinke-music-player-main .music-player-panel .panel-content .player-content .play-btn {
+    width: 36px !important;
+    height: 36px !important;
+    padding: 0 !important;
+  }
+
+  .react-jinke-music-player-main .music-player-panel .panel-content .player-content .play-btn svg {
+    font-size: 20px !important;
+  }
+
+  .react-jinke-music-player-main .music-player-panel .panel-content .player-content .prev-audio svg,
+  .react-jinke-music-player-main .music-player-panel .panel-content .player-content .next-audio svg {
+    font-size: 24px !important;
+  }
+
+  .react-jinke-music-player-main .music-player-panel .panel-content .player-content .loop-btn,
+  .react-jinke-music-player-main .music-player-panel .panel-content .player-content [data-testid="save-queue-button"],
+  .react-jinke-music-player-main .music-player-panel .panel-content .player-content .destroy-btn {
+    display: none !important;
+  }
+
+  .react-jinke-music-player-main .audio-lists-panel {
+    width: 100% !important;
+    max-width: 100vw !important;
+    right: 0 !important;
+    left: 0 !important;
+    bottom: 68px !important;
+    max-height: 70vh !important;
+    border-radius: 16px 16px 0 0 !important;
+  }
+}
 `
 
 export default stylesheet

@@ -16,11 +16,18 @@ const useStyles = makeStyles((theme) => ({
     flexDirection: 'column',
     gap: 40,
     paddingBottom: 32,
+    [theme.breakpoints.down('xs')]: {
+      gap: 24,
+      paddingBottom: 16,
+    },
   },
   section: {
     display: 'flex',
     flexDirection: 'column',
     gap: 16,
+    [theme.breakpoints.down('xs')]: {
+      gap: 12,
+    },
   },
   sectionHeader: {
     display: 'flex',
@@ -36,6 +43,10 @@ const useStyles = makeStyles((theme) => ({
     letterSpacing: '-0.6px',
     color: STUDIO_TOKENS.onSurface,
     margin: 0,
+    [theme.breakpoints.down('xs')]: {
+      fontSize: 24,
+      lineHeight: '32px',
+    },
   },
   sectionTitle: {
     fontFamily: '"Plus Jakarta Sans", sans-serif',
@@ -45,6 +56,10 @@ const useStyles = makeStyles((theme) => ({
     letterSpacing: '-0.4px',
     color: STUDIO_TOKENS.onSurface,
     margin: 0,
+    [theme.breakpoints.down('xs')]: {
+      fontSize: 20,
+      lineHeight: '28px',
+    },
   },
   showAll: {
     fontFamily: '"Instrument Sans", sans-serif',
@@ -138,6 +153,16 @@ const useStyles = makeStyles((theme) => ({
     '&:hover': {
       backgroundColor: STUDIO_TOKENS.primaryHover,
     },
+    '@media (hover: none)': {
+      opacity: 1,
+      transform: 'scale(1)',
+    },
+    [theme.breakpoints.down('sm')]: {
+      opacity: 1,
+      transform: 'scale(1)',
+      width: 36,
+      height: 36,
+    },
   },
   mediaGrid: {
     display: 'grid',
@@ -145,6 +170,7 @@ const useStyles = makeStyles((theme) => ({
     gap: 16,
     [theme.breakpoints.down('sm')]: {
       gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+      gap: 12,
     },
   },
   mediaCard: {
@@ -162,6 +188,9 @@ const useStyles = makeStyles((theme) => ({
     '&:hover $floatingPlayBtn': {
       opacity: 1,
       transform: 'translateY(0)',
+    },
+    [theme.breakpoints.down('xs')]: {
+      padding: 12,
     },
   },
   artistCard: {
@@ -215,6 +244,16 @@ const useStyles = makeStyles((theme) => ({
     '&:hover': {
       backgroundColor: STUDIO_TOKENS.primaryHover,
       transform: 'translateY(0) scale(1.05)',
+    },
+    '@media (hover: none)': {
+      opacity: 1,
+      transform: 'translateY(0)',
+    },
+    [theme.breakpoints.down('sm')]: {
+      opacity: 1,
+      transform: 'translateY(0)',
+      width: 36,
+      height: 36,
     },
   },
   emptyCard: {

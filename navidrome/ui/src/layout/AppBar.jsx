@@ -57,13 +57,22 @@ const useStyles = makeStyles((theme) => ({
     top: 0,
     zIndex: 20,
     flexShrink: 0,
+    [theme.breakpoints.down('xs')]: {
+      height: 56,
+      padding: '0 10px',
+      gap: 8,
+    },
   },
   leftGroup: {
     display: 'flex',
     alignItems: 'center',
     gap: 12,
     flex: 1,
+    minWidth: 0,
     maxWidth: 580,
+    [theme.breakpoints.down('xs')]: {
+      gap: 6,
+    },
   },
   menuToggle: {
     display: 'none',
@@ -102,6 +111,7 @@ const useStyles = makeStyles((theme) => ({
     display: 'flex',
     alignItems: 'center',
     flex: 1,
+    minWidth: 0,
   },
   searchIcon: {
     position: 'absolute',
@@ -109,9 +119,14 @@ const useStyles = makeStyles((theme) => ({
     color: STUDIO_TOKENS.onSurfaceVariant,
     pointerEvents: 'none',
     fontSize: 20,
+    [theme.breakpoints.down('xs')]: {
+      left: 10,
+      fontSize: 18,
+    },
   },
   searchInput: {
     width: '100%',
+    minWidth: 0,
     borderRadius: 9999,
     backgroundColor: STUDIO_TOKENS.surfaceContainer,
     border: `1px solid ${STUDIO_TOKENS.outline}`,
@@ -127,12 +142,25 @@ const useStyles = makeStyles((theme) => ({
     '&:focus': {
       borderColor: STUDIO_TOKENS.primary,
     },
+    [theme.breakpoints.down('xs')]: {
+      padding: '7px 10px 7px 32px',
+      fontSize: 13,
+    },
   },
   rightGroup: {
     display: 'flex',
     alignItems: 'center',
     gap: 8,
     flexShrink: 0,
+    [theme.breakpoints.down('xs')]: {
+      gap: 2,
+    },
+  },
+  hideXs: {
+    display: 'inline-flex',
+    [theme.breakpoints.down('xs')]: {
+      display: 'none',
+    },
   },
   queueBtn: {
     color: STUDIO_TOKENS.onSurfaceVariant,
@@ -157,6 +185,10 @@ const useStyles = makeStyles((theme) => ({
     '&:hover': {
       backgroundColor: STUDIO_TOKENS.surfaceContainerHigh,
     },
+    [theme.breakpoints.down('xs')]: {
+      padding: 2,
+      gap: 0,
+    },
   },
   avatar: {
     width: 28,
@@ -165,6 +197,17 @@ const useStyles = makeStyles((theme) => ({
     color: STUDIO_TOKENS.onPrimary,
     fontSize: 13,
     fontWeight: 700,
+    [theme.breakpoints.down('xs')]: {
+      width: 26,
+      height: 26,
+      fontSize: 12,
+    },
+  },
+  userChevron: {
+    color: STUDIO_TOKENS.onSurfaceVariant,
+    [theme.breakpoints.down('xs')]: {
+      display: 'none',
+    },
   },
   userName: {
     maxWidth: 130,
@@ -293,7 +336,11 @@ const AppBar = ({ onToggleMobileMenu, showQueuePanel, onToggleQueuePanel }) => {
         {config.devActivityPanel &&
           permissions === 'admin' &&
           config.enableNowPlaying && <NowPlayingPanel />}
-        {config.devActivityPanel && permissions === 'admin' && <ActivityPanel />}
+        {config.devActivityPanel && permissions === 'admin' && (
+          <span className={classes.hideXs}>
+            <ActivityPanel />
+          </span>
+        )}
 
         <IconButton
           size="small"
@@ -317,7 +364,7 @@ const AppBar = ({ onToggleMobileMenu, showQueuePanel, onToggleQueuePanel }) => {
             {displayName.charAt(0).toUpperCase()}
           </Avatar>
           <span className={classes.userName}>{displayName}</span>
-          <ExpandMoreIcon fontSize="small" style={{ color: STUDIO_TOKENS.onSurfaceVariant }} />
+          <ExpandMoreIcon fontSize="small" className={classes.userChevron} />
         </button>
 
         <Menu

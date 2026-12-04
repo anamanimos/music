@@ -22,6 +22,7 @@ const useStyles = makeStyles((theme) => ({
     display: 'flex',
     backgroundColor: STUDIO_TOKENS.background,
     color: STUDIO_TOKENS.onSurface,
+    overflowX: 'hidden',
   },
   desktopSidebar: {
     display: 'flex',
@@ -34,12 +35,17 @@ const useStyles = makeStyles((theme) => ({
     minWidth: 0,
     display: 'flex',
     flexDirection: 'column',
+    overflowX: 'hidden',
   },
   mainContent: {
     flex: 1,
     padding: 24,
     paddingBottom: (props) => (props.hasQueue ? 104 : 32),
     minWidth: 0,
+    [theme.breakpoints.down('xs')]: {
+      padding: 14,
+      paddingBottom: (props) => (props.hasQueue ? 96 : 24),
+    },
   },
   rightPanelWrap: {
     display: 'flex',
@@ -55,6 +61,7 @@ const StudioShell = ({ children }) => {
   const isDesktopQueue = useMediaQuery('(min-width:1280px)')
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [showQueuePanel, setShowQueuePanel] = useState(true)
+  const [mobileQueueOpen, setMobileQueueOpen] = useState(false)
   const classes = useStyles({ hasQueue: (queue?.length || 0) > 0 })
   useSearchRefocus()
 
@@ -62,6 +69,14 @@ const StudioShell = ({ children }) => {
     () => setMobileMenuOpen((prev) => !prev),
     [],
   )
+
+  const handleToggleQueue = useCallback(() => {
+    if (isDesktopQueue) {
+      setShowQueuePanel((prev) => !prev)
+    } else {
+      setMobileQueueOpen((prev) => !prev)
+    }
+  }, [isDesktopQueue])
 
   const keyHandlers = {
     TOGGLE_MENU: toggleMobileMenu,
@@ -92,8 +107,8 @@ const StudioShell = ({ children }) => {
         <div className={classes.centerColumn}>
           <AppBar
             onToggleMobileMenu={toggleMobileMenu}
-            showQueuePanel={showQueuePanel}
-            onToggleQueuePanel={() => setShowQueuePanel((prev) => !prev)}
+            showQueuePanel={isDesktopQueue ? showQueuePanel : mobileQueueOpen}
+            onToggleQueuePanel={handleToggleQueue}
           />
           <main className={classes.mainContent}>{children}</main>
         </div>
@@ -102,6 +117,23 @@ const StudioShell = ({ children }) => {
           <div className={classes.rightPanelWrap}>
             <NowPlayingQueuePanel onClose={() => setShowQueuePanel(false)} />
           </div>
+        )}
+
+        {!isDesktopQueue && (
+          <Drawer
+            anchor="right"
+            open={mobileQueueOpen}
+            onClose={() => setMobileQueueOpen(false)}
+            PaperProps={{
+              style: {
+                backgroundColor: STUDIO_TOKENS.surface,
+                borderLeft: `1px solid ${STUDIO_TOKENS.outline}`,
+                maxWidth: '92vw',
+              },
+            }}
+          >
+            <NowPlayingQueuePanel onClose={() => setMobileQueueOpen(false)} />
+          </Drawer>
         )}
       </div>
       <Notification />

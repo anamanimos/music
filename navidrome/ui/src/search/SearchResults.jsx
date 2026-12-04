@@ -101,6 +101,9 @@ const useStyles = makeStyles((theme) => ({
     fontWeight: 700,
     color: STUDIO_TOKENS.onSurface,
     margin: 0,
+    [theme.breakpoints.down('xs')]: {
+      fontSize: 22,
+    },
   },
   badgeRow: {
     display: 'flex',
@@ -136,6 +139,18 @@ const useStyles = makeStyles((theme) => ({
     boxShadow: '0 8px 24px rgba(255, 102, 0, 0.3)',
     transition:
       'opacity 200ms cubic-bezier(0.2, 0, 0, 1), transform 200ms cubic-bezier(0.2, 0, 0, 1)',
+    '@media (hover: none)': {
+      opacity: 1,
+      transform: 'translateY(0)',
+    },
+    [theme.breakpoints.down('sm')]: {
+      opacity: 1,
+      transform: 'translateY(0)',
+      bottom: 16,
+      right: 16,
+      width: 42,
+      height: 42,
+    },
   },
   songList: {
     display: 'flex',
@@ -199,6 +214,7 @@ const useStyles = makeStyles((theme) => ({
     gap: 16,
     [theme.breakpoints.down('sm')]: {
       gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+      gap: 12,
     },
   },
   card: {
@@ -215,6 +231,9 @@ const useStyles = makeStyles((theme) => ({
     '&:hover $cardPlay': {
       opacity: 1,
       transform: 'translateY(0)',
+    },
+    [theme.breakpoints.down('xs')]: {
+      padding: 12,
     },
   },
   coverBox: {
@@ -250,6 +269,16 @@ const useStyles = makeStyles((theme) => ({
     boxShadow: '0 8px 24px rgba(255, 102, 0, 0.3)',
     transition:
       'opacity 200ms cubic-bezier(0.2, 0, 0, 1), transform 200ms cubic-bezier(0.2, 0, 0, 1)',
+    '@media (hover: none)': {
+      opacity: 1,
+      transform: 'translateY(0)',
+    },
+    [theme.breakpoints.down('sm')]: {
+      opacity: 1,
+      transform: 'translateY(0)',
+      width: 36,
+      height: 36,
+    },
   },
   emptyState: {
     borderRadius: 12,
