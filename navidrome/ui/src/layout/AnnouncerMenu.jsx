@@ -12,6 +12,11 @@ import RecordVoiceOverOutlinedIcon from '@material-ui/icons/RecordVoiceOverOutli
 import VolumeOffOutlinedIcon from '@material-ui/icons/VolumeOffOutlined'
 import FileCopyOutlinedIcon from '@material-ui/icons/FileCopyOutlined'
 import PlayArrowIcon from '@material-ui/icons/PlayArrow'
+import VolumeUpOutlinedIcon from '@material-ui/icons/VolumeUpOutlined'
+import {
+  isAnnouncerAudioUnlocked,
+  unlockAnnouncerAudio,
+} from '../audioplayer/useOrderAnnouncer'
 import { STUDIO_TOKENS } from '../themes/navidromeStudio'
 
 const ANNOUNCER_ENABLED_KEY = 'nd_announcer_enabled'
@@ -189,6 +194,52 @@ const useStyles = makeStyles({
     color: STUDIO_TOKENS.onSurface,
     lineHeight: '17px',
   },
+  unlockBanner: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    padding: '10px 12px',
+    borderRadius: 8,
+    backgroundColor: STUDIO_TOKENS.primaryMuted,
+    border: `1px solid ${STUDIO_TOKENS.primary}`,
+    fontSize: 12,
+    color: STUDIO_TOKENS.onSurface,
+  },
+  unlockBtn: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 6,
+    borderRadius: 9999,
+    border: 'none',
+    backgroundColor: STUDIO_TOKENS.primary,
+    color: STUDIO_TOKENS.onPrimary,
+    padding: '6px 12px',
+    fontFamily: '"Instrument Sans", sans-serif',
+    fontSize: 12,
+    fontWeight: 600,
+    cursor: 'pointer',
+    flexShrink: 0,
+  },
+  unlockedBadge: {
+    fontFamily: '"Spline Sans Mono", monospace',
+    fontSize: 11,
+    color: '#22C55E',
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 6,
+  },
+  unlockDot: {
+    position: 'absolute',
+    top: 4,
+    right: 4,
+    width: 7,
+    height: 7,
+    borderRadius: 9999,
+    backgroundColor: '#F59E0B',
+    border: `1px solid ${STUDIO_TOKENS.surface}`,
+    pointerEvents: 'none',
+  },
 })
 
 const AnnouncerMenu = () => {
@@ -203,6 +254,9 @@ const AnnouncerMenu = () => {
     () => localStorage.getItem(ANNOUNCER_VOICE_KEY) || 'id-ID-GadisNeural',
   )
   const [speaking, setSpeaking] = useState(false)
+  const [audioUnlocked, setAudioUnlocked] = useState(() =>
+    isAnnouncerAudioUnlocked(),
+  )
   const [sending, setSending] = useState(false)
   const [testText, setTestText] = useState(
     'Order Baru oleh Bapak Suryo, Kemeja Arema 50 pisis',
@@ -216,14 +270,17 @@ const AnnouncerMenu = () => {
 
   useEffect(() => {
     const onSpeaking = (e) => setSpeaking(Boolean(e.detail?.speaking))
+    const onAudioState = (e) => setAudioUnlocked(Boolean(e.detail?.unlocked))
     const onReceived = (e) => {
       if (!e.detail) return
       setHistory((prev) => [e.detail, ...prev].slice(0, 5))
     }
     window.addEventListener('nd-announcer-speaking', onSpeaking)
+    window.addEventListener('nd-announcer-audio-state', onAudioState)
     window.addEventListener('nd-announcement-received', onReceived)
     return () => {
       window.removeEventListener('nd-announcer-speaking', onSpeaking)
+      window.removeEventListener('nd-announcer-audio-state', onAudioState)
       window.removeEventListener('nd-announcement-received', onReceived)
     }
   }, [])
@@ -250,6 +307,7 @@ const AnnouncerMenu = () => {
 
   const handleTest = async (e) => {
     e.preventDefault()
+    unlockAnnouncerAudio()
     const trimmed = testText.trim()
     if (!trimmed || sending) return
     setSending(true)
@@ -303,6 +361,7 @@ const AnnouncerMenu = () => {
             )}
           </IconButton>
         </Tooltip>
+        {enabled && !audioUnlocked && <span className={classes.unlockDot} />}
       </div>
 
       <Popover
@@ -325,6 +384,26 @@ const AnnouncerMenu = () => {
         </div>
 
         <div className={classes.body}>
+          {enabled && !audioUnlocked ? (
+            <div className={classes.unlockBanner}>
+              <span>Audio iPhone/browser belum aktif di tab ini.</span>
+              <button
+                type="button"
+                className={classes.unlockBtn}
+                onClick={() => unlockAnnouncerAudio({ playChime: true })}
+              >
+                <VolumeUpOutlinedIcon style={{ fontSize: 15 }} />
+                <span>Aktifkan</span>
+              </button>
+            </div>
+          ) : (
+            enabled && (
+              <div className={classes.unlockedBadge}>
+                <span>● Suara notifikasi aktif &amp; siap otomatis</span>
+              </div>
+            )
+          )}
+
           <div>
             <span className={classes.label}>Webhook Endpoint (POST / GET)</span>
             <div className={classes.webhookBox}>

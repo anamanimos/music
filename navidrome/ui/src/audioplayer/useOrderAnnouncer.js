@@ -8,10 +8,149 @@ const BETWEEN_ANNOUNCEMENTS_MS = 650
 const BETWEEN_PARTS_MS = 180
 const AUDIO_PLAY_TIMEOUT_MS = 25000
 
+// 1-sample silent PCM WAV for priming the shared HTMLAudioElement on iOS Safari
+const SILENT_WAV_DATA_URI =
+  'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA'
+
+let sharedAudioCtx = null
+let sharedSpeechAudio = null
+let speechAudioUnlocked = false
+let webAudioUnlocked = false
+
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 export function isAnnouncerEnabled() {
   return localStorage.getItem(ANNOUNCER_ENABLED_KEY) !== 'false'
+}
+
+export function isAnnouncerAudioUnlocked() {
+  return (
+    (sharedAudioCtx && sharedAudioCtx.state === 'running') ||
+    webAudioUnlocked ||
+    speechAudioUnlocked
+  )
+}
+
+function dispatchAudioState() {
+  window.dispatchEvent(
+    new CustomEvent('nd-announcer-audio-state', {
+      detail: { unlocked: isAnnouncerAudioUnlocked() },
+    }),
+  )
+}
+
+function getSharedAudioContext() {
+  if (typeof window === 'undefined') return null
+  const AudioCtx = window.AudioContext || window.webkitAudioContext
+  if (!AudioCtx) return null
+  if (!sharedAudioCtx) {
+    sharedAudioCtx = new AudioCtx()
+    sharedAudioCtx.onstatechange = () => {
+      if (sharedAudioCtx?.state === 'running') {
+        webAudioUnlocked = true
+      }
+      dispatchAudioState()
+    }
+  }
+  return sharedAudioCtx
+}
+
+function getSharedSpeechAudio() {
+  if (typeof window === 'undefined' || typeof Audio === 'undefined') return null
+  if (!sharedSpeechAudio) {
+    sharedSpeechAudio = new Audio()
+    sharedSpeechAudio.playsInline = true
+    sharedSpeechAudio.setAttribute('playsinline', '')
+    sharedSpeechAudio.setAttribute('webkit-playsinline', '')
+    sharedSpeechAudio.preload = 'auto'
+  }
+  return sharedSpeechAudio
+}
+
+async function playBellChime(ctxOverride) {
+  try {
+    const ctx = ctxOverride || getSharedAudioContext()
+    if (!ctx) return
+    if (ctx.state !== 'running') {
+      await ctx.resume().catch(() => {})
+    }
+    if (ctx.state !== 'running') return
+
+    const now = ctx.currentTime
+    const notes = [523.25, 659.25]
+    notes.forEach((freq, idx) => {
+      const osc = ctx.createOscillator()
+      const gain = ctx.createGain()
+      osc.type = 'sine'
+      osc.frequency.setValueAtTime(freq, now + idx * 0.13)
+      gain.gain.setValueAtTime(0.001, now + idx * 0.13)
+      gain.gain.exponentialRampToValueAtTime(0.18, now + idx * 0.13 + 0.03)
+      gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.13 + 0.35)
+      osc.connect(gain)
+      gain.connect(ctx.destination)
+      osc.start(now + idx * 0.13)
+      osc.stop(now + idx * 0.13 + 0.36)
+    })
+    await sleep(420)
+  } catch {
+    // Ignore bell chime synthesis errors
+  }
+}
+
+export function unlockAnnouncerAudio({ playChime = false } = {}) {
+  try {
+    const ctx = getSharedAudioContext()
+    if (ctx) {
+      if (ctx.state !== 'running') {
+        ctx
+          .resume()
+          .then(() => {
+            webAudioUnlocked = ctx.state === 'running'
+            dispatchAudioState()
+          })
+          .catch(() => {})
+      } else {
+        webAudioUnlocked = true
+      }
+      try {
+        const buf = ctx.createBuffer(1, 1, 22050)
+        const src = ctx.createBufferSource()
+        src.buffer = buf
+        src.connect(ctx.destination)
+        src.start(0)
+        webAudioUnlocked = true
+      } catch {
+        // Ignore if context is not ready yet
+      }
+      if (playChime) {
+        playBellChime(ctx)
+      }
+    }
+
+    if (!speechAudioUnlocked) {
+      const el = getSharedSpeechAudio()
+      if (el) {
+        el.muted = true
+        el.src = SILENT_WAV_DATA_URI
+        const p = el.play()
+        if (p && typeof p.then === 'function') {
+          p.then(() => {
+            el.pause()
+            el.currentTime = 0
+            el.muted = false
+            speechAudioUnlocked = true
+            dispatchAudioState()
+          }).catch(() => {
+            el.muted = false
+          })
+        }
+      }
+    }
+
+    dispatchAudioState()
+  } catch {
+    // Ignore browser audio restrictions
+  }
 }
 
 function rampVolume(audio, targetVolume, durationMs = 250) {
@@ -42,48 +181,67 @@ function rampVolume(audio, targetVolume, durationMs = 250) {
   })
 }
 
-function playBellChime() {
-  return new Promise((resolve) => {
-    try {
-      const AudioCtx = window.AudioContext || window.webkitAudioContext
-      if (!AudioCtx) {
-        resolve()
-        return
-      }
-      const ctx = new AudioCtx()
-      if (ctx.state === 'suspended') {
-        ctx.resume().catch(() => {})
-      }
-      const now = ctx.currentTime
-      const notes = [523.25, 659.25]
-      notes.forEach((freq, idx) => {
-        const osc = ctx.createOscillator()
-        const gain = ctx.createGain()
-        osc.type = 'sine'
-        osc.frequency.setValueAtTime(freq, now + idx * 0.13)
-        gain.gain.setValueAtTime(0.001, now + idx * 0.13)
-        gain.gain.exponentialRampToValueAtTime(0.18, now + idx * 0.13 + 0.03)
-        gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.13 + 0.35)
-        osc.connect(gain)
-        gain.connect(ctx.destination)
-        osc.start(now + idx * 0.13)
-        osc.stop(now + idx * 0.13 + 0.36)
-      })
-      setTimeout(() => {
-        ctx.close().catch(() => {})
-        resolve()
-      }, 420)
-    } catch {
-      resolve()
+async function playViaWebAudio(url) {
+  const ctx = getSharedAudioContext()
+  if (!ctx) return false
+  if (ctx.state !== 'running') {
+    await ctx.resume().catch(() => {})
+  }
+  if (ctx.state !== 'running') return false
+
+  const resp = await fetch(url, { cache: 'no-store' })
+  if (!resp.ok) throw new Error(`HTTP ${resp.status}`)
+  const arrayBuffer = await resp.arrayBuffer()
+  const audioBuffer = await new Promise((resolve, reject) => {
+    const maybePromise = ctx.decodeAudioData(arrayBuffer, resolve, reject)
+    if (maybePromise && typeof maybePromise.then === 'function') {
+      maybePromise.then(resolve, reject)
     }
   })
+
+  await new Promise((resolve) => {
+    let settled = false
+    const src = ctx.createBufferSource()
+    src.buffer = audioBuffer
+    src.connect(ctx.destination)
+
+    const finish = () => {
+      if (settled) return
+      settled = true
+      clearTimeout(guardTimer)
+      src.onended = null
+      resolve()
+    }
+
+    const expectedMs = Math.ceil((audioBuffer.duration || 5) * 1000) + 1500
+    const guardTimer = setTimeout(finish, Math.min(AUDIO_PLAY_TIMEOUT_MS, expectedMs))
+    src.onended = finish
+    src.start(0)
+  })
+  return true
 }
 
-function playAudioUrl(url) {
+async function playAudioUrl(url) {
+  // Primary path: play decoded MP3 via persistent Web AudioContext (stays unlocked on iOS Safari)
+  try {
+    const played = await playViaWebAudio(url)
+    if (played) {
+      return { blocked: false }
+    }
+  } catch {
+    // Fall back to shared HTMLAudioElement
+  }
+
+  const audio = getSharedSpeechAudio()
+  if (!audio) {
+    return { blocked: true }
+  }
+
   return new Promise((resolve) => {
     let settled = false
-    const audio = new Audio(url)
+    audio.muted = false
     audio.volume = 1.0
+    audio.src = url
 
     const finish = (blocked) => {
       if (settled) return
@@ -184,13 +342,16 @@ export function useOrderAnnouncer(audioInstance, isDuckingRef) {
           const { blocked } = await playAudioUrl(evt.audio_url)
           if (blocked) {
             blockedQueueRef.current.push(evt)
-            notify(
-              'Klik di mana saja pada halaman agar suara notifikasi dapat diputar browser',
-              'warning',
-              {},
-              false,
-              6000,
-            )
+            dispatchAudioState()
+            if (!evt.part_index || evt.part_index === 1) {
+              notify(
+                'Ketuk layar sekali untuk mengaktifkan suara notifikasi di iPhone/browser ini',
+                'warning',
+                {},
+                false,
+                6000,
+              )
+            }
           }
         }
       }
@@ -219,18 +380,38 @@ export function useOrderAnnouncer(audioInstance, isDuckingRef) {
   }, [notify, isDuckingRef])
 
   useEffect(() => {
-    const unlockBlocked = () => {
+    const handleUnlockGesture = () => {
+      unlockAnnouncerAudio()
       if (blockedQueueRef.current.length > 0) {
         const pending = blockedQueueRef.current.splice(0)
         queueRef.current.push(...pending)
         drainQueue()
       }
     }
-    window.addEventListener('pointerdown', unlockBlocked)
-    window.addEventListener('keydown', unlockBlocked)
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        const ctx = sharedAudioCtx
+        if (ctx && ctx.state === 'suspended') {
+          ctx.resume().then(dispatchAudioState).catch(() => {})
+        }
+        window.dispatchEvent(new Event('nd-announcer-refresh'))
+      }
+    }
+
+    const gestureOpts = { capture: true, passive: true }
+    window.addEventListener('touchstart', handleUnlockGesture, gestureOpts)
+    window.addEventListener('touchend', handleUnlockGesture, gestureOpts)
+    window.addEventListener('pointerdown', handleUnlockGesture, gestureOpts)
+    window.addEventListener('click', handleUnlockGesture, gestureOpts)
+    window.addEventListener('keydown', handleUnlockGesture, true)
+    document.addEventListener('visibilitychange', handleVisibility)
     return () => {
-      window.removeEventListener('pointerdown', unlockBlocked)
-      window.removeEventListener('keydown', unlockBlocked)
+      window.removeEventListener('touchstart', handleUnlockGesture, gestureOpts)
+      window.removeEventListener('touchend', handleUnlockGesture, gestureOpts)
+      window.removeEventListener('pointerdown', handleUnlockGesture, gestureOpts)
+      window.removeEventListener('click', handleUnlockGesture, gestureOpts)
+      window.removeEventListener('keydown', handleUnlockGesture, true)
+      document.removeEventListener('visibilitychange', handleVisibility)
     }
   }, [drainQueue])
 
