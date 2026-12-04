@@ -14,6 +14,7 @@ runtime/navidrome.exe
 
 # Runtime database, cache, logs & media library
 runtime/data/
+runtime/announcer-service/data/
 library/*
 !library/.gitkeep
 downloads/

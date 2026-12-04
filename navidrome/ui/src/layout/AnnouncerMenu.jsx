@@ -257,7 +257,7 @@ const AnnouncerMenu = () => {
       const resp = await fetch('/announce-api/notify', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: trimmed, voice }),
+        body: JSON.stringify({ text: trimmed, voice, force: true }),
       })
       const ct = resp.headers.get('content-type') || ''
       if (!ct.includes('application/json')) {
