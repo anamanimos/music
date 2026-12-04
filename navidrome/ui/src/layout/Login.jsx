@@ -7,9 +7,13 @@ import Button from '@material-ui/core/Button'
 import Card from '@material-ui/core/Card'
 import CardActions from '@material-ui/core/CardActions'
 import CircularProgress from '@material-ui/core/CircularProgress'
+import IconButton from '@material-ui/core/IconButton'
+import InputAdornment from '@material-ui/core/InputAdornment'
 import Link from '@material-ui/core/Link'
 import TextField from '@material-ui/core/TextField'
 import GraphicEqIcon from '@material-ui/icons/GraphicEq'
+import Visibility from '@material-ui/icons/Visibility'
+import VisibilityOff from '@material-ui/icons/VisibilityOff'
 import { ThemeProvider, makeStyles } from '@material-ui/core/styles'
 import {
   createMuiTheme,
@@ -206,6 +210,50 @@ const renderInput = ({
   />
 )
 
+const PasswordInput = ({
+  meta: { touched, error } = {},
+  input: { ...inputProps },
+  ...props
+}) => {
+  const [showPassword, setShowPassword] = useState(false)
+
+  return (
+    <TextField
+      variant="outlined"
+      error={!!(touched && error)}
+      inputProps={{
+        autoCapitalize: 'none',
+        autoCorrect: 'off',
+        ...inputProps,
+      }}
+      helperText={touched && error}
+      {...props}
+      type={showPassword ? 'text' : 'password'}
+      InputProps={{
+        endAdornment: (
+          <InputAdornment position="end">
+            <IconButton
+              aria-label={showPassword ? 'Hide password' : 'Show password'}
+              onClick={() => setShowPassword((prev) => !prev)}
+              onMouseDown={(e) => e.preventDefault()}
+              edge="end"
+              size="small"
+              style={{ color: showPassword ? '#FF6600' : '#A3A3A3' }}
+            >
+              {showPassword ? (
+                <VisibilityOff fontSize="small" />
+              ) : (
+                <Visibility fontSize="small" />
+              )}
+            </IconButton>
+          </InputAdornment>
+        ),
+      }}
+      fullWidth
+    />
+  )
+}
+
 const FormLogin = ({ loading, handleSubmit, validate }) => {
   const translate = useTranslate()
   const classes = useStyles()
@@ -257,9 +305,8 @@ const FormLogin = ({ loading, handleSubmit, validate }) => {
                 <div className={classes.input}>
                   <Field
                     name="password"
-                    component={renderInput}
+                    component={PasswordInput}
                     label={translate('ra.auth.password')}
-                    type="password"
                     disabled={loading}
                   />
                 </div>
@@ -383,18 +430,16 @@ const FormSignUp = ({ loading, handleSubmit, validate }) => {
                 <div className={classes.input}>
                   <Field
                     name="password"
-                    component={renderInput}
+                    component={PasswordInput}
                     label={translate('ra.auth.password')}
-                    type="password"
                     disabled={loading}
                   />
                 </div>
                 <div className={classes.input}>
                   <Field
                     name="confirmPassword"
-                    component={renderInput}
+                    component={PasswordInput}
                     label={translate('ra.auth.confirmPassword')}
-                    type="password"
                     disabled={loading}
                   />
                 </div>

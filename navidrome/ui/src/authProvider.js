@@ -40,15 +40,25 @@ const authProvider = {
     if (config.firstTime) {
       url = baseUrl('/auth/createAdmin')
     }
+    const trimmedUsername = (username || '').trim()
     const request = new Request(url, {
       method: 'POST',
-      body: JSON.stringify({ username, password }),
+      body: JSON.stringify({ username: trimmedUsername, password }),
       headers: new Headers({ 'Content-Type': 'application/json' }),
     })
     return fetch(request)
-      .then((response) => {
+      .then(async (response) => {
         if (response.status < 200 || response.status >= 300) {
-          throw new Error(response.statusText)
+          let serverError = ''
+          try {
+            const errBody = await response.json()
+            serverError = errBody?.error || ''
+          } catch {
+            // Non-JSON error body
+          }
+          throw new Error(
+            serverError || response.statusText || 'ra.auth.sign_in_error',
+          )
         }
         return response.json()
       })
@@ -64,7 +74,7 @@ const authProvider = {
           throw new Error('errors.network_error')
         }
 
-        throw new Error(error)
+        throw error instanceof Error ? error : new Error(error)
       })
   },
 
