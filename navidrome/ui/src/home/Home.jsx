@@ -67,6 +67,8 @@ const useStyles = makeStyles((theme) => ({
     fontWeight: 600,
     color: STUDIO_TOKENS.primary,
     textDecoration: 'none',
+    whiteSpace: 'nowrap',
+    flexShrink: 0,
     '&:hover': {
       textDecoration: 'underline',
     },

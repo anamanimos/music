@@ -23,10 +23,12 @@ const useStyles = makeStyles((theme) => ({
     display: 'flex',
     backgroundColor: STUDIO_TOKENS.background,
     color: STUDIO_TOKENS.onSurface,
-    overflowX: 'hidden',
+    overflowX: 'clip',
   },
   desktopSidebar: {
     display: 'flex',
+    flexShrink: 0,
+    backgroundColor: STUDIO_TOKENS.surface,
     [theme.breakpoints.down('sm')]: {
       display: 'none',
     },
@@ -36,13 +38,14 @@ const useStyles = makeStyles((theme) => ({
     minWidth: 0,
     display: 'flex',
     flexDirection: 'column',
-    overflowX: 'hidden',
+    overflowX: 'clip',
   },
   mainContent: {
     flex: 1,
     padding: 24,
     paddingBottom: (props) => (props.hasQueue ? 104 : 32),
     minWidth: 0,
+    boxSizing: 'border-box',
     [theme.breakpoints.down('xs')]: {
       padding: 14,
       paddingBottom: (props) => (props.hasQueue ? 96 : 24),
@@ -50,6 +53,8 @@ const useStyles = makeStyles((theme) => ({
   },
   rightPanelWrap: {
     display: 'flex',
+    flexShrink: 0,
+    backgroundColor: STUDIO_TOKENS.surface,
     [theme.breakpoints.down('md')]: {
       display: 'none',
     },
