@@ -16,6 +16,7 @@ const createAdminStore = ({
   dataProvider,
   history,
   customReducers = {},
+  customMiddlewares = [],
 }) => {
   const reducer = combineReducers({
     admin: adminReducer,
@@ -48,7 +49,11 @@ const createAdminStore = ({
     resettableAppReducer,
     persistedState,
     composeEnhancers(
-      applyMiddleware(sagaMiddleware, routerMiddleware(history)),
+      applyMiddleware(
+        sagaMiddleware,
+        routerMiddleware(history),
+        ...customMiddlewares,
+      ),
     ),
   )
 

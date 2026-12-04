@@ -9,6 +9,7 @@ import { LoveButton, useToggleLove } from '../common'
 import { openSaveQueueDialog } from '../actions'
 import { keyMap } from '../hotkeys'
 import { makeStyles } from '@material-ui/core/styles'
+import DeviceConnectMenu from '../connect/DeviceConnectMenu'
 
 const useStyles = makeStyles((theme) => ({
   toolbar: {
@@ -104,11 +105,19 @@ const PlayerToolbar = ({ id, isRadio }) => {
       <GlobalHotKeys keyMap={keyMap} handlers={handlers} allowChanges />
       {isDesktop ? (
         <li className={`${listItemClass} item`}>
+          <DeviceConnectMenu
+            anchorOrigin={{ vertical: 'top', horizontal: 'right' }}
+          />
           {saveQueueButton}
           {loveButton}
         </li>
       ) : (
         <>
+          <li className={`${listItemClass} item`}>
+            <DeviceConnectMenu
+              anchorOrigin={{ vertical: 'top', horizontal: 'right' }}
+            />
+          </li>
           <li className={`${listItemClass} item`}>{saveQueueButton}</li>
           <li className={`${listItemClass} item`}>{loveButton}</li>
         </>

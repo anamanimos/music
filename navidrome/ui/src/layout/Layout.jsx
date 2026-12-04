@@ -14,6 +14,7 @@ import Notification from './Notification'
 import NowPlayingQueuePanel from './NowPlayingQueuePanel'
 import useCurrentTheme from '../themes/useCurrentTheme'
 import { useSearchRefocus } from '../common'
+import { isRemoteModeSelector } from '../connect/connectReducer'
 import { STUDIO_TOKENS } from '../themes/navidromeStudio'
 
 const useStyles = makeStyles((theme) => ({
@@ -57,12 +58,14 @@ const useStyles = makeStyles((theme) => ({
 
 const StudioShell = ({ children }) => {
   const queue = useSelector((state) => state.player?.queue)
+  const connectState = useSelector((state) => state.connect)
+  const isRemoteMode = isRemoteModeSelector(connectState)
   const isMobile = useMediaQuery((theme) => theme.breakpoints.down('sm'))
   const isDesktopQueue = useMediaQuery('(min-width:1280px)')
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [showQueuePanel, setShowQueuePanel] = useState(true)
   const [mobileQueueOpen, setMobileQueueOpen] = useState(false)
-  const classes = useStyles({ hasQueue: (queue?.length || 0) > 0 })
+  const classes = useStyles({ hasQueue: (queue?.length || 0) > 0 || isRemoteMode })
   useSearchRefocus()
 
   const toggleMobileMenu = useCallback(

@@ -18,8 +18,11 @@ import config from '../config'
 import useStyle from './styles'
 import AudioTitle from './AudioTitle'
 import {
+  addTracks,
   clearQueue,
   currentPlaying,
+  playNext,
+  playTracks,
   refreshQueue,
   setPlayMode,
   setTranscodingProfile,
@@ -35,6 +38,10 @@ import keyHandlers from './keyHandlers'
 import { calculateGain } from '../utils/calculateReplayGain'
 import { detectBrowserProfile, decisionService } from '../transcode'
 import { useOrderAnnouncer } from './useOrderAnnouncer'
+import connectClient, { serializeQueue } from '../connect/connectClient'
+import { isRemoteModeSelector } from '../connect/connectReducer'
+import { PLAYER_HYDRATE_QUEUE } from '../connect/connectActions'
+import RemotePlayerBar from '../connect/RemotePlayerBar'
 
 const Player = () => {
   const theme = useCurrentTheme()
@@ -42,6 +49,8 @@ const Player = () => {
   const playerTheme = theme.player?.theme || 'dark'
   const dataProvider = useDataProvider()
   const playerState = useSelector((state) => state.player)
+  const connectState = useSelector((state) => state.connect)
+  const isRemoteMode = isRemoteModeSelector(connectState)
   const dispatch = useDispatch()
   const [currentTrackId, setCurrentTrackId] = useState(null)
   const [heartbeatTrackId, setHeartbeatTrackId] = useState(null)
@@ -49,6 +58,9 @@ const Player = () => {
   const currentTrackIdRef = useRef(null)
   const stoppedRef = useRef(false)
   const isDuckingRef = useRef(false)
+  const isRemoteModeRef = useRef(isRemoteMode)
+  isRemoteModeRef.current = isRemoteMode
+  const pendingHandoffRef = useRef(null)
   const [audioInstance, setAudioInstance] = useState(null)
   useOrderAnnouncer(audioInstance, isDuckingRef)
   const isDesktop = useMediaQuery('(min-width:810px)')
@@ -128,7 +140,7 @@ const Player = () => {
     }
   }, [playerState.queue, playerState.savedPlayIndex])
 
-  const visible = authenticated && playerState.queue.length > 0
+  const visible = authenticated && !isRemoteMode && playerState.queue.length > 0
   const isRadio = playerState.current?.isRadio || false
   const classes = useStyle({
     isRadio,
@@ -453,6 +465,13 @@ const Player = () => {
     const handleSeeked = () => {
       if (timer) clearTimeout(timer)
       timer = setTimeout(flush, 250)
+      if (!isRemoteModeRef.current) {
+        connectClient.sendProgressUpdate({
+          position: audioInstance.currentTime || 0,
+          duration: audioInstance.duration || 0,
+          playing: !audioInstance.paused,
+        })
+      }
     }
     audioInstance.addEventListener('seeked', handleSeeked)
     return () => {
@@ -460,6 +479,261 @@ const Player = () => {
       audioInstance.removeEventListener('seeked', handleSeeked)
     }
   }, [audioInstance])
+
+  // Spotify Connect: register when authenticated & pause local audio if switched to remote
+  useEffect(() => {
+    if (!authenticated) return
+    connectClient.connect()
+    connectClient.registerDevice()
+  }, [authenticated])
+
+  useEffect(() => {
+    if (isRemoteMode && audioInstance && !audioInstance.paused) {
+      audioInstance.pause()
+    }
+  }, [isRemoteMode, audioInstance])
+
+  const emitActiveState = useCallback(
+    (playingOverride = null, posOverride = null) => {
+      if (!authenticated || isRemoteModeRef.current) return
+      const st = playerStateRef.current || {}
+      const idx =
+        st.playIndex != null
+          ? st.playIndex
+          : Math.max(0, st.savedPlayIndex || 0)
+      connectClient.sendStateUpdate({
+        queue: serializeQueue(st.queue || []),
+        playIndex: idx,
+        playing:
+          playingOverride !== null
+            ? playingOverride
+            : Boolean(audioInstance && !audioInstance.paused),
+        position:
+          posOverride !== null
+            ? posOverride
+            : audioInstance
+              ? audioInstance.currentTime || 0
+              : 0,
+        duration: st.current?.duration || audioInstance?.duration || 0,
+        volume:
+          typeof st.volume === 'number'
+            ? st.volume
+            : audioInstance
+              ? audioInstance.volume
+              : 1,
+        mode: st.mode || 'order',
+      })
+    },
+    [authenticated, audioInstance],
+  )
+
+  useEffect(() => {
+    if (!authenticated || isRemoteMode) return
+    emitActiveState()
+  }, [
+    authenticated,
+    isRemoteMode,
+    playerState.queue,
+    playerState.savedPlayIndex,
+    playerState.mode,
+    playerState.volume,
+    emitActiveState,
+  ])
+
+  useEffect(() => {
+    if (!authenticated || isRemoteMode || !audioInstance) return undefined
+    const onPlayState = () => emitActiveState(true)
+    const onPauseState = () => emitActiveState(false)
+    const applyPendingHandoff = () => {
+      const pending = pendingHandoffRef.current
+      if (!pending) return
+      pendingHandoffRef.current = null
+      if (pending.position > 0) {
+        try {
+          audioInstance.currentTime = pending.position
+        } catch {
+          // Ignore seek errors before ready
+        }
+      }
+      if (pending.playing) {
+        audioInstance.play()?.catch(() => {})
+      } else {
+        audioInstance.pause()
+      }
+      emitActiveState(pending.playing, pending.position)
+    }
+
+    audioInstance.addEventListener('play', onPlayState)
+    audioInstance.addEventListener('pause', onPauseState)
+    audioInstance.addEventListener('loadedmetadata', applyPendingHandoff)
+    if (pendingHandoffRef.current && audioInstance.readyState >= 1) {
+      applyPendingHandoff()
+    }
+
+    const ticker = setInterval(() => {
+      if (!audioInstance.paused && !isRemoteModeRef.current) {
+        connectClient.sendProgressUpdate({
+          position: audioInstance.currentTime || 0,
+          duration:
+            audioInstance.duration ||
+            playerStateRef.current?.current?.duration ||
+            0,
+          playing: true,
+        })
+      }
+    }, 1000)
+
+    return () => {
+      audioInstance.removeEventListener('play', onPlayState)
+      audioInstance.removeEventListener('pause', onPauseState)
+      audioInstance.removeEventListener('loadedmetadata', applyPendingHandoff)
+      clearInterval(ticker)
+    }
+  }, [authenticated, isRemoteMode, audioInstance, emitActiveState])
+
+  useEffect(() => {
+    const offPause = connectClient.on('pauseLocal', () => {
+      if (audioInstance && !audioInstance.paused) {
+        audioInstance.pause()
+      }
+    })
+
+    const offHandoff = connectClient.on('handoff', (msg) => {
+      const pb = msg.playback || {}
+      pendingHandoffRef.current = {
+        position: pb.position || 0,
+        playing: Boolean(pb.playing),
+      }
+      dispatch({
+        type: PLAYER_HYDRATE_QUEUE,
+        data: {
+          items: pb.queue || [],
+          playIndex: pb.playIndex || 0,
+          autoPlay: Boolean(pb.playing),
+          volume: pb.volume,
+          mode: pb.mode,
+        },
+        meta: { fromConnect: true },
+      })
+    })
+
+    const offCommand = connectClient.on('command', (msg) => {
+      const { action, payload = {} } = msg
+      switch (action) {
+        case 'play':
+          audioInstance?.play()?.catch(() => {})
+          break
+        case 'pause':
+          audioInstance?.pause()
+          break
+        case 'toggle_play':
+          if (audioInstance) {
+            if (audioInstance.paused) audioInstance.play()?.catch(() => {})
+            else audioInstance.pause()
+          }
+          break
+        case 'next': {
+          const btn = document.querySelector('.react-jinke-music-player-main .next-audio')
+          btn && btn.click()
+          break
+        }
+        case 'prev': {
+          const btn = document.querySelector('.react-jinke-music-player-main .prev-audio')
+          btn && btn.click()
+          break
+        }
+        case 'seek':
+          if (audioInstance && typeof payload.position === 'number') {
+            audioInstance.currentTime = Math.max(0, payload.position)
+            connectClient.sendProgressUpdate({
+              position: audioInstance.currentTime,
+              duration: audioInstance.duration || 0,
+              playing: !audioInstance.paused,
+            })
+          }
+          break
+        case 'set_volume': {
+          const vol = Math.max(0, Math.min(1, Number(payload.volume ?? 1)))
+          if (audioInstance) {
+            audioInstance.volume = vol
+          }
+          dispatch({ ...setVolume(vol), meta: { fromConnect: true } })
+          break
+        }
+        case 'set_mode':
+          if (payload.mode) {
+            dispatch({ ...setPlayMode(payload.mode), meta: { fromConnect: true } })
+          }
+          break
+        case 'clear_queue':
+          dispatch({ ...clearQueue(), meta: { fromConnect: true } })
+          break
+        case 'replace_queue':
+          dispatch({
+            type: PLAYER_HYDRATE_QUEUE,
+            data: {
+              items: payload.items || [],
+              playIndex: payload.playIndex || 0,
+              autoPlay: payload.autoPlay !== false,
+            },
+            meta: { fromConnect: true },
+          })
+          break
+        case 'add_tracks': {
+          const items = payload.items || []
+          const dataObj = {}
+          const ids = []
+          items.forEach((it) => {
+            const song = it.song || it
+            const k = song.mediaFileId || song.id || it.trackId
+            if (k) {
+              dataObj[k] = song
+              ids.push(k)
+            }
+          })
+          if (ids.length > 0) {
+            const act = payload.playNext
+              ? playNext(dataObj, ids)
+              : addTracks(dataObj, ids)
+            dispatch({ ...act, meta: { fromConnect: true } })
+          }
+          break
+        }
+        case 'play_index': {
+          const queue = playerStateRef.current?.queue || []
+          const idx = Number(payload.index || 0)
+          const targetItem = queue[idx]
+          if (targetItem) {
+            const dataObj = {}
+            const ids = []
+            queue.forEach((q) => {
+              if (q.song && !q.isRadio) {
+                const k = q.song.mediaFileId || q.song.id
+                dataObj[k] = q.song
+                ids.push(k)
+              }
+            })
+            const targetKey = targetItem.song?.mediaFileId || targetItem.song?.id
+            if (targetKey && ids.length > 0) {
+              dispatch({
+                ...playTracks(dataObj, ids, targetKey),
+                meta: { fromConnect: true },
+              })
+            }
+          }
+          break
+        }
+        default:
+          break
+      }
+    })
+
+    return () => {
+      offPause()
+      offHandoff()
+      offCommand()
+    }
+  }, [audioInstance, dispatch])
 
   return (
     <ThemeProvider theme={createMuiTheme(theme)}>
@@ -479,6 +753,7 @@ const Player = () => {
         onBeforeDestroy={onBeforeDestroy}
         getAudioInstance={setAudioInstance}
       />
+      {authenticated && isRemoteMode && <RemotePlayerBar />}
       <GlobalHotKeys handlers={handlers} keyMap={keyMap} allowChanges />
     </ThemeProvider>
   )

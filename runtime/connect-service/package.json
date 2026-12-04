@@ -1,0 +1,13 @@
+{
+  "name": "navidrome-connect-service",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Cross-account Spotify Connect-style multi-device playback hub for Navidrome Studio",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}

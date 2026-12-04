@@ -41,6 +41,9 @@ import {
   shareDialogReducer,
   transcodingReducer,
 } from './reducers'
+import { connectReducer } from './connect/connectReducer'
+import { connectMiddleware } from './connect/connectMiddleware'
+import connectClient from './connect/connectClient'
 import createAdminStore from './store/createAdminStore'
 import { i18nProvider, retrieveTranslation } from './i18n'
 import config, { shareInfo } from './config'
@@ -81,8 +84,14 @@ const adminStore = createAdminStore({
     settings: settingsReducer,
     replayGain: replayGainReducer,
     transcoding: transcodingReducer,
+    connect: connectReducer,
   },
+  customMiddlewares: [connectMiddleware],
 })
+
+if (typeof window !== 'undefined' && !shareInfo) {
+  connectClient.start(adminStore)
+}
 
 const App = () => (
   <Provider store={adminStore}>

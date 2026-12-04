@@ -38,6 +38,7 @@ import ActivityPanel from './ActivityPanel'
 import NowPlayingPanel from './NowPlayingPanel'
 import DownloadQueueMenu from '../ysearch/DownloadQueueMenu'
 import AnnouncerMenu from './AnnouncerMenu'
+import DeviceConnectMenu from '../connect/DeviceConnectMenu'
 import { Dialogs } from '../dialogs/Dialogs'
 import { AboutDialog, QuickConnectDialog } from '../dialogs'
 import config from '../config'
@@ -331,6 +332,7 @@ const AppBar = ({ onToggleMobileMenu, showQueuePanel, onToggleQueuePanel }) => {
       </div>
 
       <div className={classes.rightGroup}>
+        <DeviceConnectMenu />
         <AnnouncerMenu />
         <DownloadQueueMenu />
         {config.devActivityPanel &&

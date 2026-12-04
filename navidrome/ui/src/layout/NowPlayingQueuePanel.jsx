@@ -5,6 +5,9 @@ import { makeStyles } from '@material-ui/core'
 import CloseIcon from '@material-ui/icons/Close'
 import MusicNoteIcon from '@material-ui/icons/MusicNote'
 import { clearQueue, playTracks } from '../actions'
+import connectClient from '../connect/connectClient'
+import { isRemoteModeSelector } from '../connect/connectReducer'
+import subsonic from '../subsonic'
 import { formatDuration } from '../utils'
 import { STUDIO_TOKENS } from '../themes/navidromeStudio'
 
@@ -223,14 +226,54 @@ const NowPlayingQueuePanel = ({ onClose }) => {
   const classes = useStyles()
   const dispatch = useDispatch()
   const playerState = useSelector((state) => state.player)
-  const queue = playerState?.queue || []
-  const current = playerState?.current || {}
-  const currentSong = current?.song || queue[playerState?.savedPlayIndex || 0]?.song
-  const currentCover =
-    current?.cover || queue[playerState?.savedPlayIndex || 0]?.cover
+  const connectState = useSelector((state) => state.connect || {})
+  const isRemoteMode = isRemoteModeSelector(connectState)
+  const activeDevice = (connectState.devices || []).find(
+    (d) => d.id === connectState.activeDeviceId,
+  )
+
+  const remotePlayback = connectState.playback || {}
+  const rawQueue = isRemoteMode ? remotePlayback.queue || [] : playerState?.queue || []
+  const queue = rawQueue.map((item) => {
+    if (!isRemoteMode) return item
+    const song = item.song || item
+    return {
+      ...item,
+      cover: item.isRadio
+        ? item.cover
+        : item.trackId
+          ? subsonic.getCoverArtUrl(
+              {
+                id: item.trackId,
+                updatedAt: song?.updatedAt,
+                album: song?.album,
+              },
+              300,
+            )
+          : '',
+    }
+  })
+
+  const remotePlayIdx = Math.max(
+    0,
+    Math.min(Math.max(0, queue.length - 1), remotePlayback.playIndex || 0),
+  )
+  const current = isRemoteMode
+    ? queue[remotePlayIdx] || {}
+    : playerState?.current || {}
+  const currentSong = isRemoteMode
+    ? current?.song || current
+    : current?.song || queue[playerState?.savedPlayIndex || 0]?.song
+  const currentCover = isRemoteMode
+    ? current?.cover
+    : current?.cover || queue[playerState?.savedPlayIndex || 0]?.cover
 
   const handlePlayQueueItem = useCallback(
-    (clickedItem) => {
+    (clickedItem, idx) => {
+      if (isRemoteMode) {
+        connectClient.sendCommand('play_index', { index: idx })
+        return
+      }
       const songs = queue.filter((q) => q.song && !q.isRadio).map((q) => q.song)
       if (!songs.length || !clickedItem?.song) return
       const data = {}
@@ -243,13 +286,26 @@ const NowPlayingQueuePanel = ({ onClose }) => {
       const targetKey = clickedItem.song.mediaFileId || clickedItem.song.id
       dispatch(playTracks(data, ids, targetKey))
     },
-    [queue, dispatch],
+    [queue, dispatch, isRemoteMode],
   )
 
   return (
     <aside className={classes.panel} aria-label="Now Playing">
       <div className={classes.header}>
-        <h2 className={classes.title}>Now Playing</h2>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+          <h2 className={classes.title}>Now Playing</h2>
+          {isRemoteMode && activeDevice && (
+            <span
+              className={classes.codecBadge}
+              style={{
+                backgroundColor: 'rgba(34, 197, 94, 0.14)',
+                color: STUDIO_TOKENS.success,
+              }}
+            >
+              {activeDevice.name}
+            </span>
+          )}
+        </div>
         <button
           type="button"
           aria-label="Close Now Playing panel"
@@ -328,15 +384,17 @@ const NowPlayingQueuePanel = ({ onClose }) => {
             <div className={classes.empty}>Queue is empty</div>
           ) : (
             <div className={classes.queueList}>
-              {queue.map((item) => {
-                const isPlaying = current?.uuid && current.uuid === item.uuid
+              {queue.map((item, idx) => {
+                const isPlaying = isRemoteMode
+                  ? idx === remotePlayIdx
+                  : current?.uuid && current.uuid === item.uuid
                 return (
                   <div
-                    key={item.uuid || item.trackId}
+                    key={item.uuid || `${item.trackId}-${idx}`}
                     className={`${classes.queueItem} ${
                       isPlaying ? classes.queueItemActive : ''
                     }`}
-                    onClick={() => handlePlayQueueItem(item)}
+                    onClick={() => handlePlayQueueItem(item, idx)}
                   >
                     <img
                       src={item.cover}

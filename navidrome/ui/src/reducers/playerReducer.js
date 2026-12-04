@@ -13,6 +13,7 @@ import {
   PLAYER_SET_MODE,
   PLAYER_REFRESH_QUEUE,
 } from '../actions'
+import { PLAYER_HYDRATE_QUEUE } from '../connect/connectActions'
 import config from '../config'
 
 const initialState = {
@@ -241,6 +242,28 @@ export const playerReducer = (previousState = initialState, payload) => {
       return reduceCurrent(previousState, payload)
     case PLAYER_SET_MODE:
       return reduceMode(previousState, payload)
+    case PLAYER_HYDRATE_QUEUE: {
+      const items = payload.data?.items || payload.data?.queue || []
+      if (!items.length) {
+        return reduceClearQueue(previousState)
+      }
+      const hydratedQueue = items.map((item) => mapToAudioLists(item.song || item))
+      const rawIdx = Number(payload.data?.playIndex || 0)
+      const safeIdx = Math.max(0, Math.min(hydratedQueue.length - 1, rawIdx))
+      return {
+        ...previousState,
+        queue: hydratedQueue,
+        playIndex: safeIdx,
+        savedPlayIndex: safeIdx,
+        clear: true,
+        autoPlay: payload.data?.autoPlay !== false,
+        volume:
+          typeof payload.data?.volume === 'number'
+            ? payload.data.volume
+            : previousState.volume,
+        mode: payload.data?.mode || previousState.mode,
+      }
+    }
     case PLAYER_REFRESH_QUEUE: {
       const resolvedUrls = payload.data || {}
       // Give each track a new identity (new uuid, no __PLAYER_KEY__).

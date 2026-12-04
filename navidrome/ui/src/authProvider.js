@@ -1,6 +1,7 @@
 import { jwtDecode } from 'jwt-decode'
 import { baseUrl } from './utils'
 import config from './config'
+import connectClient from './connect/connectClient'
 
 // config sent from server may contain authentication info, for example when the user is authenticated
 // by a reverse proxy request header
@@ -67,6 +68,8 @@ const authProvider = {
         storeAuthenticationInfo(response)
         // Avoid "going to create admin" dialog after logout/login without a refresh
         config.firstTime = false
+        connectClient.connect()
+        connectClient.registerDevice()
         return response
       })
       .catch((error) => {
@@ -80,6 +83,7 @@ const authProvider = {
 
   logout: () => {
     removeItems()
+    connectClient.stop()
     // Only proxy-authenticated sessions go to the IdP; others (e.g. direct LAN access) get the login form
     if (config.extAuthLogoutURL && config.auth) {
       window.location.href = config.extAuthLogoutURL
