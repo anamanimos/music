@@ -1,0 +1,29 @@
+# Dependencies & virtual environments
+**/node_modules/
+**/venv/
+**/.venv/
+**/__pycache__/
+*.py[cod]
+*.so
+
+# Build outputs & large binaries
+navidrome/ui/build/*
+!navidrome/ui/build/.gitkeep
+navidrome/ui/public/3rdparty/workbox/
+runtime/navidrome.exe
+
+# Runtime database, cache, logs & media library
+runtime/data/
+library/*
+!library/.gitkeep
+downloads/
+*.tmp
+*.log
+COOKIES.txt
+
+# OS & editor files
+.env
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

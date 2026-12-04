@@ -1,0 +1,5 @@
+Address = "127.0.0.1"
+Port = 4533
+MusicFolder = "D:/laragon/www/music/library"
+DataFolder = "D:/laragon/www/music/runtime/data"
+DefaultTheme = "Navidrome Studio"
