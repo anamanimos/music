@@ -75,15 +75,15 @@ const useStyles = makeStyles(
       gap: 12,
     },
     avatar: {
-      width: 48,
-      height: 48,
-      borderRadius: 9999,
-      backgroundColor: '#FF6600',
-      color: '#0A0A0A',
+      width: 56,
+      height: 56,
+      borderRadius: 14,
+      backgroundColor: '#0A0A0A',
+      border: '1px solid #2A2A2A',
       display: 'flex',
       alignItems: 'center',
       justifyContent: 'center',
-      boxShadow: '0 8px 24px rgba(255, 102, 0, 0.25)',
+      boxShadow: '0 8px 24px rgba(255, 102, 0, 0.18)',
     },
     icon: {
       fontSize: 28,
@@ -279,7 +279,7 @@ const FormLogin = ({ loading, handleSubmit, validate }) => {
             <Card className={classes.card}>
               <div className={classes.header}>
                 <div className={classes.avatar}>
-                  <SevencolsLogo size={30} color="#0A0A0A" />
+                  <SevencolsLogo size={40} />
                 </div>
                 <div>
                   <h1 className={classes.systemName}>Sign in to Sevencols Music</h1>
@@ -407,7 +407,7 @@ const FormSignUp = ({ loading, handleSubmit, validate }) => {
             <Card className={classes.card}>
               <div className={classes.header}>
                 <div className={classes.avatar}>
-                  <SevencolsLogo size={30} color="#0A0A0A" />
+                  <SevencolsLogo size={40} />
                 </div>
                 <div>
                   <h1 className={classes.systemName}>Sevencols Music</h1>

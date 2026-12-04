@@ -44,15 +44,16 @@ const useStyles = makeStyles({
     flexShrink: 0,
   },
   brandBadge: {
-    width: 32,
-    height: 32,
-    borderRadius: 9999,
-    backgroundColor: STUDIO_TOKENS.primary,
-    color: STUDIO_TOKENS.onPrimary,
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    backgroundColor: '#0A0A0A',
+    border: '1px solid #2A2A2A',
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
-    boxShadow: '0 4px 14px rgba(255, 102, 0, 0.25)',
+    boxShadow: '0 4px 14px rgba(255, 102, 0, 0.16)',
+    flexShrink: 0,
   },
   brandTitle: {
     fontFamily: '"Plus Jakarta Sans", sans-serif',
@@ -151,7 +152,7 @@ const Menu = ({ dense = false, onNavigate }) => {
     <aside className={classes.root} aria-label="Sidebar Navigation">
       <Link to="/home" className={classes.brandHeader} onClick={onNavigate}>
         <div className={classes.brandBadge}>
-          <SevencolsLogo size={22} color={STUDIO_TOKENS.onPrimary} />
+          <SevencolsLogo size={26} />
         </div>
         <span className={classes.brandTitle}>Sevencols Music</span>
       </Link>
