@@ -5,7 +5,6 @@ import { Link, useLocation } from 'react-router-dom'
 import clsx from 'clsx'
 import HomeIcon from '@material-ui/icons/Home'
 import SearchIcon from '@material-ui/icons/Search'
-import OndemandVideoIcon from '@material-ui/icons/OndemandVideo'
 import AlbumIcon from '@material-ui/icons/Album'
 import PeopleIcon from '@material-ui/icons/People'
 import MusicNoteIcon from '@material-ui/icons/MusicNote'
@@ -122,8 +121,7 @@ const useStyles = makeStyles({
 
 const NAV_ITEMS = [
   { to: '/home', match: ['/', '/home'], label: 'Home', icon: HomeIcon },
-  { to: '/search', match: ['/search'], label: 'Search', icon: SearchIcon },
-  { to: '/ysearch', match: ['/ysearch'], label: 'YouTube Search', icon: OndemandVideoIcon },
+  { to: '/search', match: ['/search', '/ysearch'], label: 'Search', icon: SearchIcon },
   { to: '/album/all', match: ['/album'], exclude: ['/album/starred'], label: 'Albums', icon: AlbumIcon },
   { to: '/artist', match: ['/artist'], label: 'Artists', icon: PeopleIcon },
   { to: '/song', match: ['/song'], label: 'Songs', icon: MusicNoteIcon },

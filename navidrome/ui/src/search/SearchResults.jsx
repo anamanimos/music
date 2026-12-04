@@ -1,16 +1,32 @@
-import React, { useEffect, useState, useCallback } from 'react'
-import { Link, useLocation } from 'react-router-dom'
+import React, { useEffect, useState, useCallback, useRef } from 'react'
+import { Link, useHistory, useLocation } from 'react-router-dom'
 import { useDispatch, useSelector } from 'react-redux'
-import { useDataProvider, Title as RaTitle } from 'react-admin'
-import { makeStyles } from '@material-ui/core'
+import {
+  useDataProvider,
+  useNotify,
+  Title as RaTitle,
+} from 'react-admin'
+import {
+  makeStyles,
+  Button,
+  CircularProgress,
+  IconButton,
+} from '@material-ui/core'
 import PlayArrowIcon from '@material-ui/icons/PlayArrow'
 import SearchIcon from '@material-ui/icons/Search'
+import OndemandVideoIcon from '@material-ui/icons/OndemandVideo'
+import PlaylistAddIcon from '@material-ui/icons/PlaylistAdd'
+import EditOutlinedIcon from '@material-ui/icons/EditOutlined'
+import CheckCircleIcon from '@material-ui/icons/CheckCircle'
+import AccessTimeIcon from '@material-ui/icons/AccessTime'
+import SaveLibraryDialog, { ytm3Request } from '../ysearch/SaveLibraryDialog'
+import { findLocalSongMatch } from '../ysearch/localMatch'
 import subsonic from '../subsonic'
 import { playTracks, setTrack } from '../actions'
 import { formatDuration } from '../utils'
 import { STUDIO_TOKENS } from '../themes/navidromeStudio'
 
-const CATEGORIES = ['All', 'Songs', 'Albums', 'Artists', 'Playlists']
+const CATEGORIES = ['All', 'YouTube', 'Songs', 'Albums', 'Artists', 'Playlists']
 
 const useStyles = makeStyles((theme) => ({
   root: {
@@ -18,6 +34,115 @@ const useStyles = makeStyles((theme) => ({
     flexDirection: 'column',
     gap: 24,
     paddingBottom: 32,
+  },
+  header: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 8,
+  },
+  titleRow: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 12,
+    flexWrap: 'wrap',
+  },
+  pageHeading: {
+    fontFamily: '"Plus Jakarta Sans", sans-serif',
+    fontSize: 32,
+    fontWeight: 700,
+    lineHeight: '40px',
+    letterSpacing: '-0.6px',
+    color: STUDIO_TOKENS.onSurface,
+    margin: 0,
+    [theme.breakpoints.down('xs')]: {
+      fontSize: 24,
+      lineHeight: '32px',
+    },
+  },
+  badge: {
+    fontFamily: '"Spline Sans Mono", monospace',
+    fontSize: 12,
+    fontWeight: 500,
+    color: STUDIO_TOKENS.primary,
+    backgroundColor: STUDIO_TOKENS.primaryMuted,
+    padding: '3px 10px',
+    borderRadius: 9999,
+  },
+  countBadge: {
+    fontFamily: '"Spline Sans Mono", monospace',
+    fontSize: 12,
+    fontWeight: 500,
+    backgroundColor: STUDIO_TOKENS.surfaceContainer,
+    color: STUDIO_TOKENS.onSurfaceVariant,
+    border: `1px solid ${STUDIO_TOKENS.outline}`,
+    padding: '3px 10px',
+    borderRadius: 9999,
+  },
+  subtitle: {
+    fontFamily: '"Instrument Sans", sans-serif',
+    fontSize: 14,
+    color: STUDIO_TOKENS.onSurfaceVariant,
+    margin: 0,
+  },
+  searchForm: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 12,
+    maxWidth: 720,
+    [theme.breakpoints.down('xs')]: {
+      flexDirection: 'column',
+      alignItems: 'stretch',
+    },
+  },
+  inputWrap: {
+    position: 'relative',
+    display: 'flex',
+    alignItems: 'center',
+    flex: 1,
+  },
+  inputIcon: {
+    position: 'absolute',
+    left: 16,
+    color: STUDIO_TOKENS.onSurfaceVariant,
+    pointerEvents: 'none',
+    fontSize: 20,
+  },
+  input: {
+    width: '100%',
+    borderRadius: 9999,
+    backgroundColor: STUDIO_TOKENS.surfaceContainer,
+    border: `1px solid ${STUDIO_TOKENS.outline}`,
+    padding: '12px 18px 12px 46px',
+    fontFamily: '"Instrument Sans", sans-serif',
+    fontSize: 14,
+    color: STUDIO_TOKENS.onSurface,
+    outline: 'none',
+    transition: 'border-color 120ms ease-out',
+    '&::placeholder': {
+      color: STUDIO_TOKENS.onSurfaceVariant,
+    },
+    '&:focus': {
+      borderColor: STUDIO_TOKENS.primary,
+    },
+  },
+  searchBtn: {
+    borderRadius: 9999,
+    backgroundColor: STUDIO_TOKENS.primary,
+    color: STUDIO_TOKENS.onPrimary,
+    padding: '12px 24px',
+    fontFamily: '"Instrument Sans", sans-serif',
+    fontSize: 14,
+    fontWeight: 600,
+    border: 'none',
+    cursor: 'pointer',
+    boxShadow: '0 8px 24px rgba(255, 102, 0, 0.25)',
+    transition: 'background-color 120ms ease-out, transform 120ms ease-out',
+    '&:hover': {
+      backgroundColor: STUDIO_TOKENS.primaryHover,
+    },
+    '&:active': {
+      transform: 'scale(0.97)',
+    },
   },
   chips: {
     display: 'flex',
@@ -61,12 +186,18 @@ const useStyles = makeStyles((theme) => ({
     flexDirection: 'column',
     gap: 14,
   },
+  sectionHeader: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 10,
+    flexWrap: 'wrap',
+  },
   heading: {
     fontFamily: '"Plus Jakarta Sans", sans-serif',
-    fontSize: 24,
+    fontSize: 22,
     fontWeight: 700,
-    lineHeight: '32px',
-    letterSpacing: '-0.4px',
+    lineHeight: '30px',
+    letterSpacing: '-0.3px',
     color: STUDIO_TOKENS.onSurface,
     margin: 0,
   },
@@ -97,7 +228,7 @@ const useStyles = makeStyles((theme) => ({
   },
   topTitle: {
     fontFamily: '"Plus Jakarta Sans", sans-serif',
-    fontSize: 30,
+    fontSize: 28,
     fontWeight: 700,
     color: STUDIO_TOKENS.onSurface,
     margin: 0,
@@ -280,7 +411,213 @@ const useStyles = makeStyles((theme) => ({
       height: 36,
     },
   },
-  emptyState: {
+  tableWrap: {
+    borderRadius: 12,
+    backgroundColor: STUDIO_TOKENS.surface,
+    border: `1px solid ${STUDIO_TOKENS.outline}`,
+    overflow: 'hidden',
+  },
+  tableHeader: {
+    display: 'grid',
+    gridTemplateColumns: '48px minmax(0, 1fr) 90px 130px 190px',
+    alignItems: 'center',
+    gap: 12,
+    padding: '12px 16px',
+    borderBottom: `1px solid ${STUDIO_TOKENS.outline}`,
+    color: STUDIO_TOKENS.onSurfaceVariant,
+    fontFamily: '"Instrument Sans", sans-serif',
+    fontSize: 12,
+    fontWeight: 600,
+    letterSpacing: '0.04em',
+    textTransform: 'uppercase',
+    [theme.breakpoints.down('sm')]: {
+      gridTemplateColumns: 'minmax(0, 1fr) 110px 160px',
+    },
+    [theme.breakpoints.down('xs')]: {
+      gridTemplateColumns: 'minmax(0, 1fr) 118px',
+      padding: '10px 12px',
+      gap: 8,
+    },
+  },
+  row: {
+    display: 'grid',
+    gridTemplateColumns: '48px minmax(0, 1fr) 90px 130px 190px',
+    alignItems: 'center',
+    gap: 12,
+    padding: '10px 16px',
+    borderBottom: '1px solid rgba(42, 42, 42, 0.45)',
+    transition: 'background-color 120ms ease-out',
+    '&:last-child': {
+      borderBottom: 'none',
+    },
+    '&:hover': {
+      backgroundColor: STUDIO_TOKENS.surfaceContainerHigh,
+    },
+    [theme.breakpoints.down('sm')]: {
+      gridTemplateColumns: 'minmax(0, 1fr) 110px 160px',
+    },
+    [theme.breakpoints.down('xs')]: {
+      gridTemplateColumns: 'minmax(0, 1fr) 118px',
+      padding: '10px 12px',
+      gap: 8,
+    },
+  },
+  hideSm: {
+    [theme.breakpoints.down('sm')]: {
+      display: 'none',
+    },
+  },
+  hideXs: {
+    [theme.breakpoints.down('xs')]: {
+      display: 'none',
+    },
+  },
+  indexCell: {
+    fontFamily: '"Spline Sans Mono", monospace',
+    fontSize: 13,
+    fontVariantNumeric: 'tabular-nums',
+    color: STUDIO_TOKENS.onSurfaceVariant,
+    textAlign: 'center',
+  },
+  trackCell: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 12,
+    minWidth: 0,
+  },
+  thumb: {
+    width: 44,
+    height: 44,
+    borderRadius: 6,
+    objectFit: 'cover',
+    backgroundColor: STUDIO_TOKENS.surfaceContainer,
+    flexShrink: 0,
+  },
+  trackMeta: {
+    minWidth: 0,
+    flex: 1,
+  },
+  trackTitle: {
+    fontFamily: '"Instrument Sans", sans-serif',
+    fontSize: 14,
+    fontWeight: 600,
+    lineHeight: '20px',
+    color: STUDIO_TOKENS.onSurface,
+    margin: 0,
+    whiteSpace: 'nowrap',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+  },
+  trackArtist: {
+    fontFamily: '"Instrument Sans", sans-serif',
+    fontSize: 12,
+    color: STUDIO_TOKENS.onSurfaceVariant,
+    margin: '2px 0 0',
+    whiteSpace: 'nowrap',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+  },
+  durationCell: {
+    fontFamily: '"Spline Sans Mono", monospace',
+    fontSize: 12,
+    fontVariantNumeric: 'tabular-nums',
+    color: STUDIO_TOKENS.onSurfaceVariant,
+    textAlign: 'right',
+  },
+  liveTag: {
+    fontFamily: '"Spline Sans Mono", monospace',
+    fontSize: 11,
+    fontWeight: 600,
+    color: '#FFFFFF',
+    backgroundColor: STUDIO_TOKENS.error,
+    padding: '2px 7px',
+    borderRadius: 4,
+  },
+  statusBadge: {
+    fontFamily: '"Spline Sans Mono", monospace',
+    fontSize: 11,
+    fontWeight: 600,
+    borderRadius: 9999,
+    padding: '4px 10px',
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    width: 'fit-content',
+  },
+  badgeInLocal: {
+    backgroundColor: 'rgba(34, 197, 94, 0.14)',
+    border: '1px solid rgba(34, 197, 94, 0.5)',
+    color: STUDIO_TOKENS.success,
+  },
+  badgeNotLocal: {
+    backgroundColor: STUDIO_TOKENS.surfaceContainer,
+    border: `1px solid ${STUDIO_TOKENS.outline}`,
+    color: STUDIO_TOKENS.onSurfaceVariant,
+  },
+  badgeQueued: {
+    backgroundColor: STUDIO_TOKENS.primaryMuted,
+    border: '1px solid rgba(255, 102, 0, 0.6)',
+    color: STUDIO_TOKENS.primary,
+  },
+  actionsCell: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: 8,
+    [theme.breakpoints.down('xs')]: {
+      gap: 6,
+    },
+  },
+  primaryActionBtn: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    borderRadius: 9999,
+    border: 'none',
+    backgroundColor: STUDIO_TOKENS.primary,
+    color: STUDIO_TOKENS.onPrimary,
+    padding: '7px 14px',
+    fontFamily: '"Instrument Sans", sans-serif',
+    fontSize: 12,
+    fontWeight: 600,
+    cursor: 'pointer',
+    whiteSpace: 'nowrap',
+    transition: 'background-color 120ms ease-out',
+    '&:hover': {
+      backgroundColor: STUDIO_TOKENS.primaryHover,
+    },
+    '&:disabled': {
+      backgroundColor: STUDIO_TOKENS.primaryMuted,
+      color: STUDIO_TOKENS.primary,
+      cursor: 'default',
+    },
+    [theme.breakpoints.down('xs')]: {
+      padding: '6px 10px',
+      gap: 4,
+    },
+  },
+  playLocalBtn: {
+    backgroundColor: 'rgba(34, 197, 94, 0.14)',
+    border: '1px solid rgba(34, 197, 94, 0.45)',
+    color: STUDIO_TOKENS.success,
+    '&:hover': {
+      backgroundColor: 'rgba(34, 197, 94, 0.24)',
+    },
+  },
+  editIconBtn: {
+    border: `1px solid ${STUDIO_TOKENS.outline}`,
+    backgroundColor: STUDIO_TOKENS.surfaceContainer,
+    color: STUDIO_TOKENS.onSurfaceVariant,
+    width: 32,
+    height: 32,
+    '&:hover': {
+      color: STUDIO_TOKENS.onSurface,
+      borderColor: STUDIO_TOKENS.primary,
+    },
+  },
+  stateCard: {
     borderRadius: 12,
     backgroundColor: STUDIO_TOKENS.surfaceContainer,
     border: `1px solid ${STUDIO_TOKENS.outline}`,
@@ -292,28 +629,97 @@ const useStyles = makeStyles((theme) => ({
     gap: 10,
     color: STUDIO_TOKENS.onSurfaceVariant,
   },
+  errorText: {
+    color: STUDIO_TOKENS.error,
+    fontSize: 14,
+    margin: 0,
+  },
+  loadMoreWrap: {
+    display: 'flex',
+    justifyContent: 'center',
+    paddingTop: 4,
+  },
 }))
 
 const SearchResults = () => {
   const classes = useStyles()
+  const history = useHistory()
   const location = useLocation()
   const dataProvider = useDataProvider()
   const dispatch = useDispatch()
+  const notify = useNotify()
   const currentTrackId = useSelector(
     (state) => state.player?.current?.trackId,
   )
 
-  const query = new URLSearchParams(location.search).get('q') || ''
+  const urlQuery = new URLSearchParams(location.search).get('q') || ''
+  const [inputValue, setInputValue] = useState(urlQuery)
   const [category, setCategory] = useState('All')
+
+  // Local library state
   const [songs, setSongs] = useState([])
   const [albums, setAlbums] = useState([])
   const [artists, setArtists] = useState([])
   const [playlists, setPlaylists] = useState([])
+  const [localSongs, setLocalSongs] = useState([])
+
+  // YouTube search & queue state
+  const [ytItems, setYtItems] = useState([])
+  const [nextPage, setNextPage] = useState(null)
+  const [ytLoading, setYtLoading] = useState(false)
+  const [loadingMore, setLoadingMore] = useState(false)
+  const [ytError, setYtError] = useState('')
+  const [queueState, setQueueState] = useState({ jobs: [], active_count: 0 })
+  const [saveTarget, setSaveTarget] = useState(null)
+  const [searchTrigger, setSearchTrigger] = useState(0)
+  const doneIdsRef = useRef(new Set())
+  const immediateYtRef = useRef(false)
+
+  const loadLocalSongs = useCallback(async () => {
+    try {
+      const res = await dataProvider.getList('song', {
+        pagination: { page: 1, perPage: 1000 },
+        sort: { field: 'updatedAt', order: 'DESC' },
+        filter: {},
+      })
+      setLocalSongs(res.data || [])
+    } catch {
+      // Ignore if not loaded yet
+    }
+  }, [dataProvider])
 
   useEffect(() => {
+    loadLocalSongs()
+    ytm3Request('queue')
+      .then((data) => {
+        setQueueState(data)
+        ;(data.jobs || []).forEach((j) => {
+          if (j.status === 'done') doneIdsRef.current.add(j.id)
+        })
+      })
+      .catch(() => {})
+
+    const onQueueUpdated = (e) => {
+      const data = e.detail || { jobs: [] }
+      setQueueState(data)
+      const newlyDone = (data.jobs || []).filter(
+        (j) => j.status === 'done' && !doneIdsRef.current.has(j.id),
+      )
+      if (newlyDone.length > 0) {
+        newlyDone.forEach((j) => doneIdsRef.current.add(j.id))
+        setTimeout(() => loadLocalSongs(), 1200)
+      }
+    }
+    window.addEventListener('ysearch-queue-updated', onQueueUpdated)
+    return () =>
+      window.removeEventListener('ysearch-queue-updated', onQueueUpdated)
+  }, [loadLocalSongs])
+
+  // Local library query search
+  useEffect(() => {
     let active = true
-    const runSearch = async () => {
-      const trimmed = query.trim()
+    const runLocalSearch = async () => {
+      const trimmed = urlQuery.trim()
       if (!trimmed) {
         setSongs([])
         setAlbums([])
@@ -349,15 +755,134 @@ const SearchResults = () => {
         setAlbums(alRes.data || [])
         setArtists(arRes.data || [])
         setPlaylists(plRes.data || [])
-      } catch (e) {
+      } catch {
         // Ignore search error
       }
     }
-    runSearch()
+    runLocalSearch()
     return () => {
       active = false
     }
-  }, [query, dataProvider])
+  }, [urlQuery, dataProvider])
+
+  // YouTube search synced to ?q= with debounce while typing in AppBar
+  useEffect(() => {
+    setInputValue(urlQuery)
+    const trimmed = urlQuery.trim()
+    if (!trimmed) {
+      setYtItems([])
+      setNextPage(null)
+      setYtError('')
+      setYtLoading(false)
+      return undefined
+    }
+
+    const controller = new AbortController()
+    const delayMs = immediateYtRef.current ? 0 : 380
+    immediateYtRef.current = false
+
+    const timer = setTimeout(async () => {
+      setYtLoading(true)
+      setYtError('')
+      try {
+        const resp = await fetch(
+          `/ysearch-api/search?q=${encodeURIComponent(trimmed)}&type=video&limit=20`,
+          { signal: controller.signal },
+        )
+        const contentType = resp.headers.get('content-type') || ''
+        if (!contentType.includes('application/json')) {
+          throw new Error(
+            'Endpoint /ysearch-api/ belum aktif di Apache. Silakan Reload Apache lalu coba lagi.',
+          )
+        }
+        const data = await resp.json()
+        if (!resp.ok) {
+          throw new Error(data.error || 'Failed to search YouTube')
+        }
+        setYtItems((data.items || []).filter((i) => i.type === 'video'))
+        setNextPage(data.nextPage || null)
+      } catch (err) {
+        if (err?.name === 'AbortError') return
+        setYtError(err?.message || 'Unable to reach ysearch service')
+        setYtItems([])
+        setNextPage(null)
+      } finally {
+        if (!controller.signal.aborted) {
+          setYtLoading(false)
+        }
+      }
+    }, delayMs)
+
+    return () => {
+      clearTimeout(timer)
+      controller.abort()
+    }
+  }, [urlQuery, searchTrigger])
+
+  const handleSubmit = (e) => {
+    e.preventDefault()
+    const trimmed = inputValue.trim()
+    immediateYtRef.current = true
+    if (trimmed === urlQuery.trim() && trimmed) {
+      setSearchTrigger((n) => n + 1)
+      return
+    }
+    history.push(trimmed ? `/search?q=${encodeURIComponent(trimmed)}` : '/search')
+  }
+
+  const handleLoadMore = async () => {
+    if (!nextPage || loadingMore) return
+    setLoadingMore(true)
+    try {
+      const resp = await fetch('/ysearch-api/next', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          nextPage,
+          withPlaylist: false,
+          type: 'video',
+          limit: 20,
+        }),
+      })
+      const data = await resp.json()
+      if (!resp.ok) {
+        throw new Error(data.error || 'Failed to load next page')
+      }
+      const nextVideos = (data.items || []).filter((i) => i.type === 'video')
+      setYtItems((prev) => [...prev, ...nextVideos])
+      setNextPage(data.nextPage || null)
+    } catch (err) {
+      setYtError(err?.message || 'Failed to load more results')
+    } finally {
+      setLoadingMore(false)
+    }
+  }
+
+  const handleQuickQueue = async (item) => {
+    try {
+      const res = await ytm3Request('queue', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          video_id: item.id,
+          url: item.url,
+          auto_enrich: true,
+          title: item.title,
+          artist: item.channelTitle,
+          fallback_cover_url: item.thumbnailUrl,
+        }),
+      })
+      notify(
+        res.already_queued
+          ? `"${item.title}" is already in queue`
+          : `Added "${item.title}" to download queue`,
+        'info',
+      )
+      window.dispatchEvent(new Event('ysearch-queue-refresh'))
+    } catch (err) {
+      notify(err?.message || 'Failed to add to queue', 'warning')
+    }
+  }
 
   const playAlbum = useCallback(
     async (e, albumId) => {
@@ -381,17 +906,55 @@ const SearchResults = () => {
     [dataProvider, dispatch],
   )
 
+  const jobsByVideoId = new Map()
+  ;(queueState.jobs || []).forEach((j) => {
+    if (j.video_id) jobsByVideoId.set(j.video_id, j)
+  })
+
   const topArtist = artists[0]
   const topAlbum = !topArtist ? albums[0] : null
-  const hasAny =
+  const hasLocalAny =
     songs.length > 0 ||
     albums.length > 0 ||
     artists.length > 0 ||
     playlists.length > 0
+  const showYouTubeSection =
+    (category === 'All' || category === 'YouTube') && Boolean(urlQuery.trim())
 
   return (
     <div className={classes.root}>
-      <RaTitle title={query ? `Search: ${query}` : 'Search'} />
+      <RaTitle title={urlQuery ? `Search: ${urlQuery}` : 'Search'} />
+
+      <div className={classes.header}>
+        <div className={classes.titleRow}>
+          <h1 className={classes.pageHeading}>Search &amp; YouTube</h1>
+          <span className={classes.badge}>/search</span>
+          {ytItems.length > 0 && (
+            <span className={classes.countBadge}>{ytItems.length} videos</span>
+          )}
+        </div>
+        <p className={classes.subtitle}>
+          Search your local music library and YouTube tracks, check local
+          availability, and queue downloads with Cover Art &amp; ID3 tags.
+        </p>
+      </div>
+
+      <form onSubmit={handleSubmit} className={classes.searchForm}>
+        <div className={classes.inputWrap}>
+          <SearchIcon className={classes.inputIcon} />
+          <input
+            type="search"
+            value={inputValue}
+            onChange={(e) => setInputValue(e.target.value)}
+            placeholder="Search songs, albums, artists, or YouTube..."
+            aria-label="Search library and YouTube"
+            className={classes.input}
+          />
+        </div>
+        <button type="submit" className={classes.searchBtn}>
+          Search
+        </button>
+      </form>
 
       <div className={classes.chips} role="tablist" aria-label="Search categories">
         {CATEGORIES.map((cat) => (
@@ -408,121 +971,120 @@ const SearchResults = () => {
         ))}
       </div>
 
-      {!query.trim() ? (
-        <div className={classes.emptyState}>
-          <SearchIcon style={{ fontSize: 36, color: STUDIO_TOKENS.primary }} />
-          <h2 className={classes.heading}>Search your library</h2>
-          <p className={classes.songArtist}>
-            Type in the search bar above to find songs, albums, artists, and
-            playlists.
-          </p>
-        </div>
-      ) : !hasAny ? (
-        <div className={classes.emptyState}>
-          <h2 className={classes.heading}>No results for "{query}"</h2>
-          <p className={classes.songArtist}>
-            Try another keyword or check your spelling.
-          </p>
+      {!urlQuery.trim() ? (
+        <div className={classes.stateCard}>
+          <OndemandVideoIcon
+            style={{ fontSize: 40, color: STUDIO_TOKENS.primary }}
+          />
+          <span style={{ color: STUDIO_TOKENS.onSurface, fontWeight: 600 }}>
+            Discover &amp; Queue Music from Library &amp; YouTube
+          </span>
+          <span>
+            Search any artist, song, or album above to play from your library or
+            add tracks from YouTube to the download queue.
+          </span>
         </div>
       ) : (
         <>
-          {category === 'All' && (topArtist || topAlbum || songs.length > 0) && (
-            <section className={classes.splitRow}>
-              {(topArtist || topAlbum) && (
-                <div className={classes.section}>
-                  <h1 className={classes.heading}>Top Result</h1>
-                  {topArtist ? (
-                    <Link
-                      to={`/artist/${topArtist.id}/show`}
-                      className={classes.topResultCard}
-                    >
-                      <img
-                        src={subsonic.getCoverArtUrl(topArtist, 200)}
-                        alt={topArtist.name}
-                        className={classes.topAvatar}
-                      />
-                      <div>
-                        <h2 className={classes.topTitle}>{topArtist.name}</h2>
-                        <div className={classes.badgeRow}>
-                          <span className={classes.typePill}>Artist</span>
-                          <span className={classes.songArtist}>
-                            {topArtist.albumCount || 0} albums •{' '}
-                            {topArtist.songCount || 0} songs
-                          </span>
-                        </div>
-                      </div>
-                    </Link>
-                  ) : (
-                    <Link
-                      to={`/album/${topAlbum.id}/show`}
-                      className={classes.topResultCard}
-                    >
-                      <img
-                        src={subsonic.getCoverArtUrl(topAlbum, 200)}
-                        alt={topAlbum.name}
-                        className={classes.topAvatar}
-                        style={{ borderRadius: 12 }}
-                      />
-                      <div>
-                        <h2 className={classes.topTitle}>{topAlbum.name}</h2>
-                        <div className={classes.badgeRow}>
-                          <span className={classes.typePill}>Album</span>
-                          <span className={classes.songArtist}>
-                            {topAlbum.albumArtist}
-                          </span>
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        aria-label={`Play ${topAlbum.name}`}
-                        className={classes.floatingPlay}
-                        onClick={(e) => playAlbum(e, topAlbum.id)}
+          {category === 'All' &&
+            hasLocalAny &&
+            (topArtist || topAlbum || songs.length > 0) && (
+              <section className={classes.splitRow}>
+                {(topArtist || topAlbum) && (
+                  <div className={classes.section}>
+                    <h2 className={classes.heading}>Top Result</h2>
+                    {topArtist ? (
+                      <Link
+                        to={`/artist/${topArtist.id}/show`}
+                        className={classes.topResultCard}
                       >
-                        <PlayArrowIcon />
-                      </button>
-                    </Link>
-                  )}
-                </div>
-              )}
-
-              {songs.length > 0 && (
-                <div className={classes.section}>
-                  <h2 className={classes.heading}>Songs</h2>
-                  <div className={classes.songList}>
-                    {songs.slice(0, 5).map((song) => {
-                      const isPlaying = currentTrackId === song.id
-                      return (
-                        <div
-                          key={song.id}
-                          className={classes.songRow}
-                          onClick={() => dispatch(setTrack(song))}
-                        >
-                          <img
-                            src={subsonic.getCoverArtUrl(song, 100)}
-                            alt={song.title}
-                            className={classes.songThumb}
-                          />
-                          <div className={classes.songInfo}>
-                            <p
-                              className={`${classes.songTitle} ${
-                                isPlaying ? classes.songTitlePlaying : ''
-                              }`}
-                            >
-                              {song.title}
-                            </p>
-                            <p className={classes.songArtist}>{song.artist}</p>
+                        <img
+                          src={subsonic.getCoverArtUrl(topArtist, 200)}
+                          alt={topArtist.name}
+                          className={classes.topAvatar}
+                        />
+                        <div>
+                          <h3 className={classes.topTitle}>{topArtist.name}</h3>
+                          <div className={classes.badgeRow}>
+                            <span className={classes.typePill}>Artist</span>
+                            <span className={classes.songArtist}>
+                              {topArtist.albumCount || 0} albums •{' '}
+                              {topArtist.songCount || 0} songs
+                            </span>
                           </div>
-                          <span className={classes.duration}>
-                            {formatDuration(song.duration)}
-                          </span>
                         </div>
-                      )
-                    })}
+                      </Link>
+                    ) : (
+                      <Link
+                        to={`/album/${topAlbum.id}/show`}
+                        className={classes.topResultCard}
+                      >
+                        <img
+                          src={subsonic.getCoverArtUrl(topAlbum, 200)}
+                          alt={topAlbum.name}
+                          className={classes.topAvatar}
+                          style={{ borderRadius: 12 }}
+                        />
+                        <div>
+                          <h3 className={classes.topTitle}>{topAlbum.name}</h3>
+                          <div className={classes.badgeRow}>
+                            <span className={classes.typePill}>Album</span>
+                            <span className={classes.songArtist}>
+                              {topAlbum.albumArtist}
+                            </span>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          aria-label={`Play ${topAlbum.name}`}
+                          className={classes.floatingPlay}
+                          onClick={(e) => playAlbum(e, topAlbum.id)}
+                        >
+                          <PlayArrowIcon />
+                        </button>
+                      </Link>
+                    )}
                   </div>
-                </div>
-              )}
-            </section>
-          )}
+                )}
+
+                {songs.length > 0 && (
+                  <div className={classes.section}>
+                    <h2 className={classes.heading}>Library Songs</h2>
+                    <div className={classes.songList}>
+                      {songs.slice(0, 5).map((song) => {
+                        const isPlaying = currentTrackId === song.id
+                        return (
+                          <div
+                            key={song.id}
+                            className={classes.songRow}
+                            onClick={() => dispatch(setTrack(song))}
+                          >
+                            <img
+                              src={subsonic.getCoverArtUrl(song, 100)}
+                              alt={song.title}
+                              className={classes.songThumb}
+                            />
+                            <div className={classes.songInfo}>
+                              <p
+                                className={`${classes.songTitle} ${
+                                  isPlaying ? classes.songTitlePlaying : ''
+                                }`}
+                              >
+                                {song.title}
+                              </p>
+                              <p className={classes.songArtist}>{song.artist}</p>
+                            </div>
+                            <span className={classes.duration}>
+                              {formatDuration(song.duration)}
+                            </span>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  </div>
+                )}
+              </section>
+            )}
 
           {category === 'Songs' && songs.length > 0 && (
             <section className={classes.section}>
@@ -655,8 +1217,215 @@ const SearchResults = () => {
                 </div>
               </section>
             )}
+
+          {category !== 'All' &&
+            category !== 'YouTube' &&
+            ((category === 'Songs' && songs.length === 0) ||
+              (category === 'Albums' && albums.length === 0) ||
+              (category === 'Artists' && artists.length === 0) ||
+              (category === 'Playlists' && playlists.length === 0)) && (
+              <div className={classes.stateCard}>
+                <span>
+                  No local {category.toLowerCase()} matching &ldquo;{urlQuery}
+                  &rdquo;.
+                </span>
+              </div>
+            )}
+
+          {showYouTubeSection && (
+            <section className={classes.section}>
+              <div className={classes.sectionHeader}>
+                <h2 className={classes.heading}>YouTube Search</h2>
+                {ytItems.length > 0 && (
+                  <span className={classes.countBadge}>
+                    {ytItems.length} videos
+                  </span>
+                )}
+              </div>
+
+              {ytLoading ? (
+                <div className={classes.stateCard}>
+                  <CircularProgress
+                    style={{ color: STUDIO_TOKENS.primary }}
+                    size={32}
+                  />
+                  <span>Searching YouTube...</span>
+                </div>
+              ) : ytError ? (
+                <div className={classes.stateCard}>
+                  <p className={classes.errorText}>{ytError}</p>
+                </div>
+              ) : ytItems.length === 0 ? (
+                <div className={classes.stateCard}>
+                  <span>
+                    No YouTube videos found for &ldquo;{urlQuery}&rdquo;.
+                  </span>
+                </div>
+              ) : (
+                <>
+                  <div
+                    className={classes.tableWrap}
+                    role="table"
+                    aria-label="YouTube results"
+                  >
+                    <div className={classes.tableHeader} role="row">
+                      <span
+                        className={classes.hideSm}
+                        style={{ textAlign: 'center' }}
+                      >
+                        #
+                      </span>
+                      <span>Title</span>
+                      <span
+                        className={classes.hideSm}
+                        style={{ textAlign: 'right' }}
+                      >
+                        <AccessTimeIcon
+                          style={{ fontSize: 16, verticalAlign: 'middle' }}
+                        />
+                      </span>
+                      <span className={classes.hideXs}>Status</span>
+                      <span style={{ textAlign: 'right' }}>Action</span>
+                    </div>
+
+                    {ytItems.map((item, idx) => {
+                      const localMatch = findLocalSongMatch(item, localSongs)
+                      const queueJob = jobsByVideoId.get(item.id)
+                      const isJobActive =
+                        queueJob &&
+                        ['queued', 'enriching', 'downloading', 'tagging'].includes(
+                          queueJob.status,
+                        )
+                      const isInLocal =
+                        Boolean(localMatch) || queueJob?.status === 'done'
+
+                      return (
+                        <div key={item.id} className={classes.row} role="row">
+                          <span
+                            className={`${classes.indexCell} ${classes.hideSm}`}
+                          >
+                            {idx + 1}
+                          </span>
+
+                          <div className={classes.trackCell}>
+                            {item.thumbnailUrl && (
+                              <img
+                                src={item.thumbnailUrl}
+                                alt={item.title}
+                                className={classes.thumb}
+                                loading="lazy"
+                              />
+                            )}
+                            <div className={classes.trackMeta}>
+                              <p className={classes.trackTitle}>{item.title}</p>
+                              <p className={classes.trackArtist}>
+                                {item.channelTitle || 'YouTube'}
+                              </p>
+                            </div>
+                          </div>
+
+                          <div
+                            className={`${classes.durationCell} ${classes.hideSm}`}
+                          >
+                            {item.isLive ? (
+                              <span className={classes.liveTag}>LIVE</span>
+                            ) : (
+                              item.lengthText || '—'
+                            )}
+                          </div>
+
+                          <div className={classes.hideXs}>
+                            <span
+                              className={`${classes.statusBadge} ${
+                                isInLocal
+                                  ? classes.badgeInLocal
+                                  : isJobActive
+                                    ? classes.badgeQueued
+                                    : classes.badgeNotLocal
+                              }`}
+                            >
+                              {isInLocal ? (
+                                <>
+                                  <CheckCircleIcon style={{ fontSize: 12 }} />
+                                  <span>In Local</span>
+                                </>
+                              ) : isJobActive ? (
+                                <span>
+                                  {queueJob.status === 'queued'
+                                    ? 'Queued'
+                                    : 'Processing'}
+                                </span>
+                              ) : (
+                                <span>Not in Local</span>
+                              )}
+                            </span>
+                          </div>
+
+                          <div className={classes.actionsCell}>
+                            {localMatch ? (
+                              <button
+                                type="button"
+                                className={`${classes.primaryActionBtn} ${classes.playLocalBtn}`}
+                                onClick={() => dispatch(setTrack(localMatch))}
+                              >
+                                <PlayArrowIcon style={{ fontSize: 16 }} />
+                                <span>Play Local</span>
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                className={classes.primaryActionBtn}
+                                disabled={isJobActive || isInLocal}
+                                onClick={() => handleQuickQueue(item)}
+                              >
+                                <PlaylistAddIcon style={{ fontSize: 16 }} />
+                                <span>
+                                  {isInLocal
+                                    ? 'Saved'
+                                    : isJobActive
+                                      ? queueJob.status === 'queued'
+                                        ? 'Queued'
+                                        : 'Saving...'
+                                      : 'Add to Queue'}
+                                </span>
+                              </button>
+                            )}
+                            <IconButton
+                              size="small"
+                              aria-label="Edit metadata and queue"
+                              className={classes.editIconBtn}
+                              onClick={() => setSaveTarget(item)}
+                            >
+                              <EditOutlinedIcon style={{ fontSize: 16 }} />
+                            </IconButton>
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+
+                  {nextPage && (
+                    <div className={classes.loadMoreWrap}>
+                      <Button
+                        variant="outlined"
+                        onClick={handleLoadMore}
+                        disabled={loadingMore}
+                      >
+                        {loadingMore ? 'Loading...' : 'Load More'}
+                      </Button>
+                    </div>
+                  )}
+                </>
+              )}
+            </section>
+          )}
         </>
       )}
+
+      <SaveLibraryDialog
+        item={saveTarget}
+        onClose={() => setSaveTarget(null)}
+      />
     </div>
   )
 }

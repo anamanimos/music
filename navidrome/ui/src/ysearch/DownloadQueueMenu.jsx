@@ -405,11 +405,11 @@ const DownloadQueueMenu = () => {
           <div className={classes.empty}>
             <span>No items in download queue.</span>
             <Link
-              to="/ysearch"
+              to="/search"
               className={classes.ysearchLink}
               onClick={() => setAnchorEl(null)}
             >
-              Open YouTube Search →
+              Open Search &amp; YouTube →
             </Link>
           </div>
         ) : (
