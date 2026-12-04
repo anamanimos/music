@@ -4,8 +4,9 @@ const { WebSocketServer, WebSocket } = require('ws')
 
 const HOST = process.env.CONNECT_HOST || '127.0.0.1'
 const PORT = parseInt(process.env.CONNECT_PORT || '4537', 10)
-const OFFLINE_GRACE_MS = 6000
-const REMOVE_AFTER_OFFLINE_MS = 20000
+const OFFLINE_GRACE_MS = 10000
+const REMOVE_AFTER_OFFLINE_MS = 30000
+const HEARTBEAT_INTERVAL_MS = 15000
 
 const devices = new Map()
 let activeDeviceId = null
@@ -122,6 +123,14 @@ function handleMessage(ws, msg) {
       if (prev?.pruneTimer) {
         clearTimeout(prev.pruneTimer)
       }
+      if (prev?.ws && prev.ws !== ws) {
+        prev.ws._superseded = true
+        try {
+          prev.ws.terminate()
+        } catch {
+          // Ignore stale socket cleanup error
+        }
+      }
 
       const nextDevice = {
         id: deviceId,
@@ -154,7 +163,12 @@ function handleMessage(ws, msg) {
 
     case 'ping': {
       if (ws._deviceId && devices.has(ws._deviceId)) {
-        devices.get(ws._deviceId).lastSeen = Date.now()
+        const dev = devices.get(ws._deviceId)
+        dev.lastSeen = Date.now()
+        if (!dev.online) {
+          dev.online = true
+          broadcast(buildStatePayload())
+        }
       }
       sendJson(ws, { type: 'pong', ts: Date.now() })
       break
@@ -290,6 +304,7 @@ function handleMessage(ws, msg) {
 const server = http.createServer((req, res) => {
   const parsed = new URL(req.url, `http://${HOST}:${PORT}`)
   res.setHeader('Access-Control-Allow-Origin', '*')
+  res.setHeader('Cache-Control', 'no-store')
   res.setHeader('Content-Type', 'application/json; charset=utf-8')
 
   if (req.method === 'GET' && parsed.pathname === '/health') {
@@ -330,9 +345,18 @@ server.on('upgrade', (request, socket, head) => {
 })
 
 wss.on('connection', (ws) => {
+  ws.isAlive = true
+  ws.on('pong', () => {
+    ws.isAlive = true
+    if (ws._deviceId && devices.has(ws._deviceId)) {
+      devices.get(ws._deviceId).lastSeen = Date.now()
+    }
+  })
+
   sendJson(ws, buildStatePayload())
 
   ws.on('message', (raw) => {
+    ws.isAlive = true
     try {
       const msg = JSON.parse(raw.toString())
       handleMessage(ws, msg)
@@ -342,6 +366,7 @@ wss.on('connection', (ws) => {
   })
 
   ws.on('close', () => {
+    if (ws._superseded) return
     const id = ws._deviceId
     if (!id || !devices.has(id)) return
     const dev = devices.get(id)
@@ -369,6 +394,25 @@ wss.on('connection', (ws) => {
       broadcast(buildStatePayload())
     }, REMOVE_AFTER_OFFLINE_MS)
   })
+})
+
+const heartbeatInterval = setInterval(() => {
+  wss.clients.forEach((ws) => {
+    if (ws.isAlive === false) {
+      ws.terminate()
+      return
+    }
+    ws.isAlive = false
+    try {
+      ws.ping()
+    } catch {
+      ws.terminate()
+    }
+  })
+}, HEARTBEAT_INTERVAL_MS)
+
+wss.on('close', () => {
+  clearInterval(heartbeatInterval)
 })
 
 server.listen(PORT, HOST, () => {

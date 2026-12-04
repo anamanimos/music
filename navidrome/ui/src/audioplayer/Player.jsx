@@ -36,6 +36,7 @@ import locale from './locale'
 import { keyMap } from '../hotkeys'
 import keyHandlers from './keyHandlers'
 import { calculateGain } from '../utils/calculateReplayGain'
+import { processSongsForPlayback } from '../common/playbackActions'
 import { detectBrowserProfile, decisionService } from '../transcode'
 import { useOrderAnnouncer } from './useOrderAnnouncer'
 import connectClient, { serializeQueue } from '../connect/connectClient'
@@ -61,6 +62,7 @@ const Player = () => {
   const isRemoteModeRef = useRef(isRemoteMode)
   isRemoteModeRef.current = isRemoteMode
   const pendingHandoffRef = useRef(null)
+  const autoQueuingRef = useRef(false)
   const [audioInstance, setAudioInstance] = useState(null)
   useOrderAnnouncer(audioInstance, isDuckingRef)
   const isDesktop = useMediaQuery('(min-width:810px)')
@@ -381,6 +383,55 @@ const Player = () => {
         .getOne('keepalive', { id: info.trackId })
         // eslint-disable-next-line no-console
         .catch((e) => console.log('Keepalive error:', e))
+
+      const mode = playerStateRef.current?.mode || 'order'
+      const lists = Array.isArray(audioLists) ? audioLists : []
+      const endedIdx = lists.findIndex(
+        (item) => item.uuid === currentPlayId || item.trackId === info?.trackId,
+      )
+      const isLastTrack =
+        lists.length > 0 && endedIdx >= 0 && endedIdx === lists.length - 1
+
+      if (
+        isLastTrack &&
+        mode === 'order' &&
+        !info?.isRadio &&
+        !isRemoteModeRef.current &&
+        !autoQueuingRef.current
+      ) {
+        autoQueuingRef.current = true
+        dataProvider
+          .getList('song', {
+            pagination: { page: 1, perPage: 30 },
+            sort: { field: 'random', order: 'ASC' },
+            filter: {},
+          })
+          .then((res) => {
+            const allSongs = res?.data || []
+            if (allSongs.length === 0) return
+            const playedIds = new Set(
+              lists.map((item) => item.trackId).filter(Boolean),
+            )
+            let pool = allSongs.filter(
+              (song) => song?.id && !playedIds.has(song.id),
+            )
+            if (pool.length === 0) {
+              pool = allSongs.filter((song) => song?.id !== info?.trackId)
+            }
+            if (pool.length === 0) {
+              pool = allSongs
+            }
+            const nextBatch = pool.slice(0, 10)
+            const { songData, ids } = processSongsForPlayback(nextBatch)
+            if (ids.length > 0) {
+              dispatch(playTracks(songData, ids))
+            }
+          })
+          .catch(() => {})
+          .finally(() => {
+            autoQueuingRef.current = false
+          })
+      }
     },
     [dispatch, dataProvider, currentTrackId],
   )
@@ -483,8 +534,8 @@ const Player = () => {
   // Spotify Connect: register when authenticated & pause local audio if switched to remote
   useEffect(() => {
     if (!authenticated) return
-    connectClient.connect()
-    connectClient.registerDevice()
+    connectClient.forceReconnect()
+    connectClient.refreshStateHttp()
   }, [authenticated])
 
   useEffect(() => {

@@ -223,6 +223,8 @@ const DeviceConnectMenu = ({ size = 'small', anchorOrigin }) => {
   const handleOpen = (e) => {
     e.stopPropagation()
     setAnchorEl(e.currentTarget)
+    connectClient.verifyOrReconnect()
+    connectClient.refreshStateHttp()
   }
 
   const handleClose = () => {

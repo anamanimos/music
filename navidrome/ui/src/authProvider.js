@@ -120,8 +120,7 @@ const authProvider = {
         }
         // Avoid "going to create admin" dialog after logout/login without a refresh
         config.firstTime = false
-        connectClient.connect()
-        connectClient.registerDevice()
+        connectClient.forceReconnect()
         return response
       })
       .catch((error) => {

@@ -37,14 +37,17 @@ class ConnectClient {
     this.ws = null
     this.reconnectTimer = null
     this.pingTimer = null
-    this.retryMs = 1200
+    this.pongTimer = null
+    this.retryMs = 1000
     this.started = false
+    this.lifecycleBound = false
     this.handlers = {
       command: new Set(),
       handoff: new Set(),
       pauseLocal: new Set(),
       error: new Set(),
     }
+    this.handleWakeup = this.handleWakeup.bind(this)
   }
 
   on(event, fn) {
@@ -68,13 +71,28 @@ class ConnectClient {
 
   start(store) {
     this.store = store
+    if (!this.lifecycleBound && typeof window !== 'undefined') {
+      this.lifecycleBound = true
+      document.addEventListener('visibilitychange', this.handleWakeup)
+      window.addEventListener('focus', this.handleWakeup)
+      window.addEventListener('online', this.handleWakeup)
+      window.addEventListener('pageshow', this.handleWakeup)
+    }
     if (this.started) return
     this.started = true
     this.connect()
+    this.refreshStateHttp()
   }
 
   stop() {
     this.started = false
+    if (this.lifecycleBound && typeof window !== 'undefined') {
+      this.lifecycleBound = false
+      document.removeEventListener('visibilitychange', this.handleWakeup)
+      window.removeEventListener('focus', this.handleWakeup)
+      window.removeEventListener('online', this.handleWakeup)
+      window.removeEventListener('pageshow', this.handleWakeup)
+    }
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer)
       this.reconnectTimer = null
@@ -82,6 +100,10 @@ class ConnectClient {
     if (this.pingTimer) {
       clearInterval(this.pingTimer)
       this.pingTimer = null
+    }
+    if (this.pongTimer) {
+      clearTimeout(this.pongTimer)
+      this.pongTimer = null
     }
     if (this.ws) {
       try {
@@ -94,6 +116,94 @@ class ConnectClient {
     if (this.store) {
       this.store.dispatch(setConnectConnection(false))
     }
+  }
+
+  handleWakeup() {
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+      return
+    }
+    if (!this.started || localStorage.getItem('is-authenticated') !== 'true') {
+      return
+    }
+    this.verifyOrReconnect()
+    this.refreshStateHttp()
+  }
+
+  async refreshStateHttp() {
+    if (localStorage.getItem('is-authenticated') !== 'true') return
+    try {
+      const res = await fetch('/connect-api/state', { cache: 'no-store' })
+      if (!res.ok) return
+      const data = await res.json()
+      if (data && data.type === 'state') {
+        this.store?.dispatch(setConnectSnapshot(data))
+      }
+    } catch {
+      // Ignore transient offline HTTP fallback error
+    }
+  }
+
+  verifyOrReconnect() {
+    if (!this.started || localStorage.getItem('is-authenticated') !== 'true') {
+      return
+    }
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
+      this.forceReconnect()
+      return
+    }
+    this.sendPingWithWatchdog(2500)
+    this.registerDevice()
+  }
+
+  forceReconnect() {
+    if (!this.started) {
+      if (this.store) {
+        this.start(this.store)
+      }
+      return
+    }
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer)
+      this.reconnectTimer = null
+    }
+    this.retryMs = 1000
+    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+      this.registerDevice()
+      return
+    }
+    if (this.ws && this.ws.readyState !== WebSocket.CLOSED) {
+      try {
+        this.ws.close()
+      } catch {
+        // Ignore
+      }
+      this.ws = null
+    }
+    this.connect()
+  }
+
+  sendPingWithWatchdog(timeoutMs = 4000) {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return
+    if (this.pongTimer) clearTimeout(this.pongTimer)
+    const targetWs = this.ws
+    this.pongTimer = setTimeout(() => {
+      this.pongTimer = null
+      if (this.ws === targetWs) {
+        try {
+          targetWs.close()
+        } catch {
+          // Ignore
+        }
+        this.ws = null
+        this.store?.dispatch(setConnectConnection(false))
+        this.forceReconnect()
+      }
+    }, timeoutMs)
+
+    this.sendRaw({
+      type: 'ping',
+      deviceId: this.store?.getState()?.connect?.deviceId,
+    })
   }
 
   buildWsUrl() {
@@ -120,17 +230,15 @@ class ConnectClient {
       this.ws = ws
 
       ws.onopen = () => {
-        this.retryMs = 1200
+        this.retryMs = 1000
         this.store?.dispatch(setConnectConnection(true))
         this.registerDevice()
+        this.refreshStateHttp()
 
         if (this.pingTimer) clearInterval(this.pingTimer)
         this.pingTimer = setInterval(() => {
-          this.sendRaw({
-            type: 'ping',
-            deviceId: this.store?.getState()?.connect?.deviceId,
-          })
-        }, 20000)
+          this.sendPingWithWatchdog(4000)
+        }, 15000)
       }
 
       ws.onmessage = (event) => {
@@ -147,8 +255,14 @@ class ConnectClient {
           clearInterval(this.pingTimer)
           this.pingTimer = null
         }
-        this.ws = null
-        this.store?.dispatch(setConnectConnection(false))
+        if (this.pongTimer) {
+          clearTimeout(this.pongTimer)
+          this.pongTimer = null
+        }
+        if (this.ws === ws) {
+          this.ws = null
+          this.store?.dispatch(setConnectConnection(false))
+        }
         this.scheduleReconnect()
       }
 
@@ -173,6 +287,12 @@ class ConnectClient {
   handleMessage(msg) {
     if (!msg || typeof msg !== 'object') return
     switch (msg.type) {
+      case 'pong':
+        if (this.pongTimer) {
+          clearTimeout(this.pongTimer)
+          this.pongTimer = null
+        }
+        break
       case 'state':
         this.store?.dispatch(setConnectSnapshot(msg))
         break
