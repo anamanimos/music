@@ -6,7 +6,9 @@ import { useHistory } from 'react-router-dom'
 import Button from '@material-ui/core/Button'
 import Card from '@material-ui/core/Card'
 import CardActions from '@material-ui/core/CardActions'
+import Checkbox from '@material-ui/core/Checkbox'
 import CircularProgress from '@material-ui/core/CircularProgress'
+import FormControlLabel from '@material-ui/core/FormControlLabel'
 import IconButton from '@material-ui/core/IconButton'
 import InputAdornment from '@material-ui/core/InputAdornment'
 import Link from '@material-ui/core/Link'
@@ -31,6 +33,11 @@ import SevencolsLogo from '../common/SevencolsLogo'
 import config from '../config'
 import { clearQueue } from '../actions'
 import { INSIGHTS_DOC_URL } from '../consts.js'
+import {
+  getRememberMePreference,
+  getRememberedUsername,
+  setRememberMePreference,
+} from '../authProvider'
 
 const useStyles = makeStyles(
   (theme) => ({
@@ -45,6 +52,7 @@ const useStyles = makeStyles(
         padding: 16,
       },
       backgroundColor: '#0A0A0A',
+      colorScheme: 'dark',
       backgroundImage: config.loginBackgroundURL
         ? `linear-gradient(rgba(10,10,10,0.82), rgba(10,10,10,0.92)), url(${config.loginBackgroundURL})`
         : 'none',
@@ -149,6 +157,7 @@ const useStyles = makeStyles(
         backgroundColor: '#121212',
         borderRadius: 8,
         color: '#FFFFFF',
+        colorScheme: 'dark',
         '& fieldset': {
           borderColor: '#2A2A2A',
         },
@@ -159,10 +168,51 @@ const useStyles = makeStyles(
           borderColor: '#FF6600',
         },
       },
+      '& .MuiOutlinedInput-input': {
+        color: '#FFFFFF',
+        caretColor: '#FF6600',
+        backgroundColor: '#121212',
+        borderRadius: 8,
+      },
+      '& .MuiOutlinedInput-adornedEnd .MuiOutlinedInput-input': {
+        borderTopRightRadius: 0,
+        borderBottomRightRadius: 0,
+      },
+      '& input:-webkit-autofill, & input:-webkit-autofill:hover, & input:-webkit-autofill:focus, & input:-webkit-autofill:active': {
+        WebkitBoxShadow: '0 0 0 1000px #121212 inset !important',
+        boxShadow: '0 0 0 1000px #121212 inset !important',
+        WebkitTextFillColor: '#FFFFFF !important',
+        backgroundColor: '#121212 !important',
+        caretColor: '#FF6600',
+        colorScheme: 'dark',
+        transition: 'background-color 999999s ease-in-out 0s',
+      },
       '& .MuiInputLabel-outlined': {
         color: '#A3A3A3',
       },
       '& .MuiInputLabel-outlined.Mui-focused': {
+        color: '#FF6600',
+      },
+    },
+    rememberRow: {
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      marginTop: -6,
+    },
+    rememberLabel: {
+      marginLeft: -9,
+      userSelect: 'none',
+      '& .MuiFormControlLabel-label': {
+        fontFamily: '"Instrument Sans", sans-serif',
+        fontSize: 13,
+        color: '#A3A3A3',
+      },
+    },
+    rememberCheckbox: {
+      color: '#525252',
+      padding: 6,
+      '&.Mui-checked': {
         color: '#FF6600',
       },
     },
@@ -311,6 +361,10 @@ const FormLogin = ({
 }) => {
   const translate = useTranslate()
   const classes = useStyles()
+  const [initialValues] = useState(() => ({
+    username: getRememberedUsername(),
+    rememberMe: getRememberMePreference(),
+  }))
   const hostLabel =
     typeof window !== 'undefined' && window.location?.host
       ? window.location.host
@@ -321,6 +375,7 @@ const FormLogin = ({
     <Form
       onSubmit={handleSubmit}
       validate={validate}
+      initialValues={initialValues}
       render={({ handleSubmit }) => (
         <form onSubmit={handleSubmit} noValidate>
           <div className={classes.main}>
@@ -349,20 +404,49 @@ const FormLogin = ({
               <div className={classes.form}>
                 <div className={classes.input}>
                   <Field
-                    autoFocus
+                    autoFocus={!initialValues.username}
                     name="username"
                     component={renderInput}
                     label={translate('ra.auth.username')}
                     disabled={isBusy}
                     spellCheck={false}
+                    autoComplete="username"
                   />
                 </div>
                 <div className={classes.input}>
                   <Field
+                    autoFocus={!!initialValues.username}
                     name="password"
                     component={PasswordInput}
                     label={translate('ra.auth.password')}
                     disabled={isBusy}
+                    autoComplete="current-password"
+                  />
+                </div>
+                <div className={classes.rememberRow}>
+                  <Field
+                    name="rememberMe"
+                    type="checkbox"
+                    render={({ input }) => (
+                      <FormControlLabel
+                        className={classes.rememberLabel}
+                        control={
+                          <Checkbox
+                            {...input}
+                            checked={Boolean(input.checked)}
+                            onChange={(e) => {
+                              input.onChange(e)
+                              setRememberMePreference(e.target.checked)
+                            }}
+                            color="primary"
+                            size="small"
+                            disabled={isBusy}
+                            className={classes.rememberCheckbox}
+                          />
+                        }
+                        label="Remember me"
+                      />
+                    )}
                   />
                 </div>
               </div>

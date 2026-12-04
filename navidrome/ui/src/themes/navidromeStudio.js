@@ -210,6 +210,7 @@ export default {
       root: {
         backgroundColor: STUDIO_TOKENS.surface,
         borderRadius: 8,
+        colorScheme: 'dark',
         '& $notchedOutline': {
           borderColor: STUDIO_TOKENS.outline,
         },
@@ -218,6 +219,24 @@ export default {
         },
         '&$focused $notchedOutline': {
           borderColor: STUDIO_TOKENS.primary,
+        },
+      },
+      input: {
+        colorScheme: 'dark',
+        '&:-webkit-autofill, &:-webkit-autofill:hover, &:-webkit-autofill:focus, &:-webkit-autofill:active': {
+          '-webkit-box-shadow': `0 0 0 1000px ${STUDIO_TOKENS.surface} inset !important`,
+          boxShadow: `0 0 0 1000px ${STUDIO_TOKENS.surface} inset !important`,
+          '-webkit-text-fill-color': `${STUDIO_TOKENS.onSurface} !important`,
+          caretColor: STUDIO_TOKENS.onSurface,
+          transition: 'background-color 999999s ease-in-out 0s',
+        },
+      },
+    },
+    MuiCheckbox: {
+      root: {
+        color: STUDIO_TOKENS.onSurfaceVariant,
+        '&$checked': {
+          color: STUDIO_TOKENS.primary,
         },
       },
     },

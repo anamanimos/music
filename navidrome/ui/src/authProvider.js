@@ -3,6 +3,35 @@ import { baseUrl } from './utils'
 import config from './config'
 import connectClient from './connect/connectClient'
 
+const REMEMBER_ME_KEY = 'nd-remember-me'
+const REMEMBERED_USER_KEY = 'nd-remembered-username'
+const TAB_SESSION_KEY = 'nd-tab-session-active'
+
+export function getRememberMePreference() {
+  return localStorage.getItem(REMEMBER_ME_KEY) !== 'false'
+}
+
+export function setRememberMePreference(enabled) {
+  localStorage.setItem(REMEMBER_ME_KEY, enabled ? 'true' : 'false')
+  if (!enabled) {
+    localStorage.removeItem(REMEMBERED_USER_KEY)
+  }
+}
+
+export function getRememberedUsername() {
+  if (!getRememberMePreference()) return ''
+  return localStorage.getItem(REMEMBERED_USER_KEY) || ''
+}
+
+function enforceRememberMeSession() {
+  if (
+    localStorage.getItem(REMEMBER_ME_KEY) === 'false' &&
+    !sessionStorage.getItem(TAB_SESSION_KEY)
+  ) {
+    removeItems()
+  }
+}
+
 // config sent from server may contain authentication info, for example when the user is authenticated
 // by a reverse proxy request header
 if (config.auth) {
@@ -40,7 +69,9 @@ const isNetworkError = (error) => {
 }
 
 const authProvider = {
-  login: ({ username, password, ssoCode }) => {
+  login: ({ username, password, ssoCode, rememberMe }) => {
+    const shouldRemember =
+      typeof rememberMe === 'boolean' ? rememberMe : getRememberMePreference()
     let request
     if (ssoCode) {
       request = new Request('/sso-api/exchange', {
@@ -79,6 +110,14 @@ const authProvider = {
       .then((response) => {
         jwtDecode(response.token) // Validate token
         storeAuthenticationInfo(response)
+        sessionStorage.setItem(TAB_SESSION_KEY, 'true')
+        setRememberMePreference(shouldRemember)
+        if (shouldRemember && !ssoCode) {
+          const savedUser = (username || response.username || '').trim()
+          if (savedUser) {
+            localStorage.setItem(REMEMBERED_USER_KEY, savedUser)
+          }
+        }
         // Avoid "going to create admin" dialog after logout/login without a refresh
         config.firstTime = false
         connectClient.connect()
@@ -96,6 +135,7 @@ const authProvider = {
 
   logout: () => {
     removeItems()
+    sessionStorage.removeItem(TAB_SESSION_KEY)
     connectClient.stop()
     // Only proxy-authenticated sessions go to the IdP; others (e.g. direct LAN access) get the login form
     if (config.extAuthLogoutURL && config.auth) {
@@ -105,10 +145,12 @@ const authProvider = {
     return Promise.resolve()
   },
 
-  checkAuth: () =>
-    localStorage.getItem('is-authenticated')
+  checkAuth: () => {
+    enforceRememberMeSession()
+    return localStorage.getItem('is-authenticated')
       ? Promise.resolve()
-      : Promise.reject(),
+      : Promise.reject()
+  },
 
   checkError: (error) => {
     if (error?.status === 401) {
@@ -154,5 +196,7 @@ const removeItems = () => {
   localStorage.removeItem('subsonic-token')
   localStorage.removeItem('is-authenticated')
 }
+
+enforceRememberMeSession()
 
 export default authProvider
