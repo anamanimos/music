@@ -4,6 +4,10 @@ import { useNotify } from 'react-admin'
 const ANNOUNCER_ENABLED_KEY = 'nd_announcer_enabled'
 const ANNOUNCER_LAST_SEQ_KEY = 'nd_announcer_last_seq'
 const DUCK_VOLUME = 0.12
+const BETWEEN_ANNOUNCEMENTS_MS = 650
+const AUDIO_PLAY_TIMEOUT_MS = 25000
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 export function isAnnouncerEnabled() {
   return localStorage.getItem(ANNOUNCER_ENABLED_KEY) !== 'false'
@@ -76,13 +80,24 @@ function playBellChime() {
 
 function playAudioUrl(url) {
   return new Promise((resolve) => {
+    let settled = false
     const audio = new Audio(url)
     audio.volume = 1.0
-    audio.onended = () => resolve({ blocked: false })
-    audio.onerror = () => resolve({ blocked: false })
-    audio.play().catch((err) => {
-      const blocked = err?.name === 'NotAllowedError'
+
+    const finish = (blocked) => {
+      if (settled) return
+      settled = true
+      clearTimeout(guardTimer)
+      audio.onended = null
+      audio.onerror = null
       resolve({ blocked })
+    }
+
+    const guardTimer = setTimeout(() => finish(false), AUDIO_PLAY_TIMEOUT_MS)
+    audio.onended = () => finish(false)
+    audio.onerror = () => finish(false)
+    audio.play().catch((err) => {
+      finish(err?.name === 'NotAllowedError')
     })
   })
 }
@@ -93,10 +108,28 @@ export function useOrderAnnouncer(audioInstance, isDuckingRef) {
   audioRef.current = audioInstance
 
   const lastSeqRef = useRef(null)
+  const seenSeqRef = useRef(new Set())
   const queueRef = useRef([])
   const blockedQueueRef = useRef([])
   const playingRef = useRef(false)
   const savedVolumeRef = useRef(null)
+
+  const enqueueUniqueEvents = useCallback((eventsList) => {
+    const sorted = [...eventsList].sort((a, b) => (a.seq || 0) - (b.seq || 0))
+    let added = 0
+    for (const evt of sorted) {
+      if (!evt || typeof evt.seq !== 'number') continue
+      if (seenSeqRef.current.has(evt.seq)) continue
+      seenSeqRef.current.add(evt.seq)
+      if (seenSeqRef.current.size > 200) {
+        const oldest = seenSeqRef.current.values().next().value
+        seenSeqRef.current.delete(oldest)
+      }
+      queueRef.current.push(evt)
+      added += 1
+    }
+    return added
+  }, [])
 
   const drainQueue = useCallback(async () => {
     if (playingRef.current) return
@@ -124,8 +157,14 @@ export function useOrderAnnouncer(audioInstance, isDuckingRef) {
         await rampVolume(musicAudio, targetDuck, 250)
       }
 
+      let spokenCount = 0
       while (queueRef.current.length > 0) {
         const evt = queueRef.current.shift()
+        if (spokenCount > 0) {
+          await sleep(BETWEEN_ANNOUNCEMENTS_MS)
+        }
+        spokenCount += 1
+
         notify(evt.text, 'info', {}, false, 8000)
         window.dispatchEvent(
           new CustomEvent('nd-announcement-received', { detail: evt }),
@@ -149,16 +188,23 @@ export function useOrderAnnouncer(audioInstance, isDuckingRef) {
         }
       }
     } finally {
-      const currentMusic = audioRef.current
-      if (currentMusic && savedVolumeRef.current !== null) {
-        await rampVolume(currentMusic, savedVolumeRef.current, 350)
-        savedVolumeRef.current = null
+      // Only fade music back up once no new order arrived while finishing
+      if (queueRef.current.length === 0) {
+        const currentMusic = audioRef.current
+        if (currentMusic && savedVolumeRef.current !== null) {
+          await rampVolume(currentMusic, savedVolumeRef.current, 400)
+          savedVolumeRef.current = null
+        }
+        isDuckingRef.current = false
+        playingRef.current = false
+        window.dispatchEvent(
+          new CustomEvent('nd-announcer-speaking', {
+            detail: { speaking: false },
+          }),
+        )
+      } else {
+        playingRef.current = false
       }
-      isDuckingRef.current = false
-      playingRef.current = false
-      window.dispatchEvent(
-        new CustomEvent('nd-announcer-speaking', { detail: { speaking: false } }),
-      )
       if (queueRef.current.length > 0) {
         drainQueue()
       }
@@ -211,8 +257,7 @@ export function useOrderAnnouncer(audioInstance, isDuckingRef) {
           )
           lastSeqRef.current = latestSeq
           sessionStorage.setItem(ANNOUNCER_LAST_SEQ_KEY, String(latestSeq))
-          if (recentUnplayed.length > 0) {
-            queueRef.current.push(...recentUnplayed)
+          if (enqueueUniqueEvents(recentUnplayed) > 0) {
             drainQueue()
           }
           return
@@ -220,13 +265,15 @@ export function useOrderAnnouncer(audioInstance, isDuckingRef) {
 
         if (latestSeq < lastSeqRef.current) {
           lastSeqRef.current = 0
+          seenSeqRef.current.clear()
         }
 
         if (allEvents.length > 0) {
           lastSeqRef.current = latestSeq
           sessionStorage.setItem(ANNOUNCER_LAST_SEQ_KEY, String(latestSeq))
-          queueRef.current.push(...allEvents)
-          drainQueue()
+          if (enqueueUniqueEvents(allEvents) > 0) {
+            drainQueue()
+          }
         }
       } catch {
         // Announcer backend offline or unreachable
@@ -242,5 +289,5 @@ export function useOrderAnnouncer(audioInstance, isDuckingRef) {
       clearInterval(timer)
       window.removeEventListener('nd-announcer-refresh', pollEvents)
     }
-  }, [drainQueue])
+  }, [drainQueue, enqueueUniqueEvents])
 }

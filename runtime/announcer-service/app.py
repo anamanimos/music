@@ -39,6 +39,7 @@ app = Flask(__name__)
 
 EVENTS_LOCK = threading.Lock()
 RELEASE_LOCK = threading.Lock()
+SYNTH_LOCK = threading.Lock()
 EVENTS = []
 
 
@@ -201,23 +202,24 @@ def _generate_audio(text, voice, rate, out_path):
 def _enqueue_live_announcement(text, voice, rate, chime, held_digest=False):
     audio_id = uuid.uuid4().hex
     out_path = os.path.join(AUDIO_DIR, f"{audio_id}.mp3")
-    _generate_audio(text, voice, rate, out_path)
+    with SYNTH_LOCK:
+        _generate_audio(text, voice, rate, out_path)
 
-    with EVENTS_LOCK:
-        seq = _next_seq()
-        event = {
-            "seq": seq,
-            "id": audio_id,
-            "text": text,
-            "voice": voice,
-            "chime": chime,
-            "audio_url": f"/announce-api/audio/{audio_id}.mp3",
-            "created_at": time.time(),
-            "held_digest": held_digest,
-        }
-        EVENTS.append(event)
-        if len(EVENTS) > MAX_EVENTS:
-            del EVENTS[: len(EVENTS) - MAX_EVENTS]
+        with EVENTS_LOCK:
+            seq = _next_seq()
+            event = {
+                "seq": seq,
+                "id": audio_id,
+                "text": text,
+                "voice": voice,
+                "chime": chime,
+                "audio_url": f"/announce-api/audio/{audio_id}.mp3",
+                "created_at": time.time(),
+                "held_digest": held_digest,
+            }
+            EVENTS.append(event)
+            if len(EVENTS) > MAX_EVENTS:
+                del EVENTS[: len(EVENTS) - MAX_EVENTS]
     return event
 
 
