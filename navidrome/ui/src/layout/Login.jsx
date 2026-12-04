@@ -26,6 +26,7 @@ import {
 
 import Notification from './Notification'
 import useCurrentTheme from '../themes/useCurrentTheme'
+import SevencolsLogo from '../common/SevencolsLogo'
 import config from '../config'
 import { clearQueue } from '../actions'
 import { INSIGHTS_DOC_URL } from '../consts.js'
@@ -278,10 +279,10 @@ const FormLogin = ({ loading, handleSubmit, validate }) => {
             <Card className={classes.card}>
               <div className={classes.header}>
                 <div className={classes.avatar}>
-                  <GraphicEqIcon className={classes.icon} />
+                  <SevencolsLogo size={30} color="#0A0A0A" />
                 </div>
                 <div>
-                  <h1 className={classes.systemName}>Sign in to Navidrome</h1>
+                  <h1 className={classes.systemName}>Sign in to Sevencols Music</h1>
                   <p className={classes.subtitle}>
                     Connect to your self-hosted music library
                   </p>
@@ -406,10 +407,10 @@ const FormSignUp = ({ loading, handleSubmit, validate }) => {
             <Card className={classes.card}>
               <div className={classes.header}>
                 <div className={classes.avatar}>
-                  <GraphicEqIcon className={classes.icon} />
+                  <SevencolsLogo size={30} color="#0A0A0A" />
                 </div>
                 <div>
-                  <h1 className={classes.systemName}>Navidrome Studio</h1>
+                  <h1 className={classes.systemName}>Sevencols Music</h1>
                   <p className={classes.subtitle}>
                     {translate('ra.auth.welcome1')}
                   </p>

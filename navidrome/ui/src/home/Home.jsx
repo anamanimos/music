@@ -493,7 +493,7 @@ const Home = () => {
 
   return (
     <div className={classes.root}>
-      <RaTitle title="Navidrome — Home" />
+      <RaTitle title="Sevencols Music — Home" />
 
       <section className={classes.section}>
         <h1 className={classes.greeting}>{getGreeting()}</h1>

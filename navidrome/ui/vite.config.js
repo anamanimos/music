@@ -59,15 +59,15 @@ export default defineConfig({
 // PWA manifest
 function manifest() {
   return {
-    name: 'Navidrome',
-    short_name: 'Navidrome',
+    name: 'Sevencols Music',
+    short_name: 'Sevencols Music',
     description:
-      'Navidrome, an open source web-based music collection server and streamer',
+      'Sevencols Music — Self-hosted music collection server and multi-device streamer',
     categories: ['music', 'entertainment'],
     display: 'standalone',
     start_url: './',
-    background_color: 'white',
-    theme_color: 'blue',
+    background_color: '#0A0A0A',
+    theme_color: '#FF6600',
     icons: [
       {
         src: './android-chrome-192x192.png',

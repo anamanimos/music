@@ -16,6 +16,7 @@ import GraphicEqIcon from '@material-ui/icons/GraphicEq'
 import AddIcon from '@material-ui/icons/Add'
 import PlaylistsSubMenu from './PlaylistsSubMenu'
 import LibrarySelector from '../common/LibrarySelector'
+import SevencolsLogo from '../common/SevencolsLogo'
 import config from '../config'
 import { STUDIO_TOKENS } from '../themes/navidromeStudio'
 
@@ -55,11 +56,12 @@ const useStyles = makeStyles({
   },
   brandTitle: {
     fontFamily: '"Plus Jakarta Sans", sans-serif',
-    fontSize: 20,
+    fontSize: 17,
     fontWeight: 700,
-    lineHeight: '28px',
+    lineHeight: '24px',
     letterSpacing: '-0.2px',
     color: STUDIO_TOKENS.onSurface,
+    whiteSpace: 'nowrap',
   },
   nav: {
     padding: '16px 8px',
@@ -149,9 +151,9 @@ const Menu = ({ dense = false, onNavigate }) => {
     <aside className={classes.root} aria-label="Sidebar Navigation">
       <Link to="/home" className={classes.brandHeader} onClick={onNavigate}>
         <div className={classes.brandBadge}>
-          <GraphicEqIcon style={{ fontSize: 20, color: STUDIO_TOKENS.onPrimary }} />
+          <SevencolsLogo size={22} color={STUDIO_TOKENS.onPrimary} />
         </div>
-        <span className={classes.brandTitle}>Navidrome</span>
+        <span className={classes.brandTitle}>Sevencols Music</span>
       </Link>
 
       <nav aria-label="Primary" className={classes.nav}>
