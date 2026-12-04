@@ -32,7 +32,17 @@ FFMPEG_PATH = get_ffmpeg_exe()
 QUEUE_LOCK = threading.Lock()
 QUEUE_EVENT = threading.Event()
 QUEUE_JOBS = []
-ACTIVE_JOB_STATUSES = {"queued", "enriching", "downloading", "tagging"}
+ACTIVE_JOB_STATUSES = {"queued", "retrying", "enriching", "downloading", "tagging"}
+MAX_SAVE_RETRIES = int(os.environ.get("YTM3_MAX_RETRIES", "3"))
+RETRY_DELAYS_SEC = (4, 8, 12)
+NON_RETRYABLE_HINTS = (
+    "sign-in",
+    "sign in",
+    "geo-restricted",
+    "private video",
+    "video unavailable",
+    "removed by the uploader",
+)
 
 app = Flask(__name__, static_folder=BASE_DIR, static_url_path="")
 CORS(
@@ -305,9 +315,15 @@ def _update_job(job_id, **fields):
     return None
 
 
+def _is_non_retryable(err_msg):
+    lower = (err_msg or "").lower()
+    return any(hint in lower for hint in NON_RETRYABLE_HINTS)
+
+
 def _process_queue_job(job):
     job_id = job["id"]
     url = job["url"]
+    retry_count = int(job.get("retry_count") or 0)
     try:
         meta_overrides = {
             "title": job.get("title"),
@@ -320,7 +336,7 @@ def _process_queue_job(job):
         }
 
         if job.get("auto_enrich"):
-            _update_job(job_id, status="enriching")
+            _update_job(job_id, status="enriching", error="")
             info = _extract_info(url)
             yt_meta = parse_youtube_metadata(info)
             meta_overrides = {
@@ -340,7 +356,7 @@ def _process_queue_job(job):
             }
             _update_job(job_id, **meta_overrides)
 
-        _update_job(job_id, status="downloading")
+        _update_job(job_id, status="downloading", error="")
         result = _download_and_save_mp3(
             url,
             meta_overrides=meta_overrides,
@@ -356,25 +372,49 @@ def _process_queue_job(job):
             year=result.get("year"),
             relative_path=result.get("relative_path"),
             has_cover=result.get("has_cover"),
+            next_retry_at=0,
             error="",
         )
     except Exception as e:
         err = friendly_error(str(e)) or str(e)
-        _update_job(job_id, status="error", error=err)
+        if not _is_non_retryable(err) and retry_count < MAX_SAVE_RETRIES:
+            next_attempt = retry_count + 1
+            delay = RETRY_DELAYS_SEC[min(retry_count, len(RETRY_DELAYS_SEC) - 1)]
+            logger.warning(
+                "Job %s failed (%s). Scheduling retry %s/%s in %ss",
+                job_id,
+                err,
+                next_attempt,
+                MAX_SAVE_RETRIES,
+                delay,
+            )
+            _update_job(
+                job_id,
+                status="retrying",
+                retry_count=next_attempt,
+                next_retry_at=time.time() + delay,
+                error=f"{err} (retrying {next_attempt}/{MAX_SAVE_RETRIES} in {delay}s)",
+            )
+        else:
+            _update_job(job_id, status="error", next_retry_at=0, error=err)
 
 
 def _queue_worker_loop():
     while True:
         next_job = None
+        now = time.time()
         with QUEUE_LOCK:
             for job in QUEUE_JOBS:
-                if job["status"] == "queued":
+                status = job["status"]
+                if status == "queued" or (
+                    status == "retrying" and float(job.get("next_retry_at") or 0) <= now
+                ):
                     next_job = dict(job)
                     break
         if next_job:
             _process_queue_job(next_job)
         else:
-            QUEUE_EVENT.wait(timeout=1.0)
+            QUEUE_EVENT.wait(timeout=0.5)
             QUEUE_EVENT.clear()
 
 
@@ -388,12 +428,18 @@ def save_to_library():
     if not url:
         return jsonify({"error": "URL is required"}), 400
 
-    try:
-        result = _download_and_save_mp3(url, meta_overrides=data)
-        return jsonify(result)
-    except Exception as e:
-        err = friendly_error(str(e)) or str(e)
-        return jsonify({"error": err}), 500
+    last_err = ""
+    for attempt in range(2):
+        try:
+            result = _download_and_save_mp3(url, meta_overrides=data)
+            return jsonify(result)
+        except Exception as e:
+            last_err = friendly_error(str(e)) or str(e)
+            if attempt == 0 and not _is_non_retryable(last_err):
+                time.sleep(3)
+                continue
+            break
+    return jsonify({"error": last_err}), 500
 
 
 @app.route("/api/queue", methods=["GET"])
@@ -432,6 +478,9 @@ def enqueue_download():
             "video_id": video_id,
             "url": url,
             "status": "queued",
+            "retry_count": 0,
+            "max_retries": MAX_SAVE_RETRIES,
+            "next_retry_at": 0,
             "auto_enrich": bool(data.get("auto_enrich", True)),
             "title": (data.get("title") or "").strip(),
             "artist": (data.get("artist") or "").strip(),

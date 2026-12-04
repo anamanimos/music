@@ -19,6 +19,7 @@ import { STUDIO_TOKENS } from '../themes/navidromeStudio'
 
 const STATUS_LABELS = {
   queued: 'Queued',
+  retrying: 'Retrying...',
   enriching: 'Fetching Metadata...',
   downloading: 'Downloading & Converting...',
   tagging: 'Tagging ID3 & Cover...',
@@ -416,18 +417,21 @@ const DownloadQueueMenu = () => {
           <div className={classes.list}>
             {jobs.map((job) => {
               const isProcessing =
+                job.status === 'retrying' ||
                 job.status === 'enriching' ||
                 job.status === 'downloading' ||
                 job.status === 'tagging'
               const isDone = job.status === 'done'
               const isError = job.status === 'error'
+              const isRetrying = job.status === 'retrying'
               const thumbSrc = job.cover_url || job.fallback_cover_url
-              const subtitle = isError
-                ? job.error
-                : isDone && job.relative_path
-                  ? job.relative_path
-                  : [job.artist, job.album].filter(Boolean).join(' • ') ||
-                    job.url
+              const subtitle =
+                isError || isRetrying
+                  ? job.error
+                  : isDone && job.relative_path
+                    ? job.relative_path
+                    : [job.artist, job.album].filter(Boolean).join(' • ') ||
+                      job.url
 
               return (
                 <div key={job.id} className={classes.row}>
@@ -443,7 +447,11 @@ const DownloadQueueMenu = () => {
                     <p
                       className={classes.rowMeta}
                       style={
-                        isError ? { color: STUDIO_TOKENS.error } : undefined
+                        isError
+                          ? { color: STUDIO_TOKENS.error }
+                          : isRetrying
+                            ? { color: STUDIO_TOKENS.warning }
+                            : undefined
                       }
                     >
                       {subtitle}

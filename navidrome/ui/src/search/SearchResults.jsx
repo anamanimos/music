@@ -10,7 +10,9 @@ import {
   makeStyles,
   Button,
   CircularProgress,
+  Dialog,
   IconButton,
+  useMediaQuery,
 } from '@material-ui/core'
 import PlayArrowIcon from '@material-ui/icons/PlayArrow'
 import SearchIcon from '@material-ui/icons/Search'
@@ -19,6 +21,8 @@ import PlaylistAddIcon from '@material-ui/icons/PlaylistAdd'
 import EditOutlinedIcon from '@material-ui/icons/EditOutlined'
 import CheckCircleIcon from '@material-ui/icons/CheckCircle'
 import AccessTimeIcon from '@material-ui/icons/AccessTime'
+import MoreVertIcon from '@material-ui/icons/MoreVert'
+import CloseIcon from '@material-ui/icons/Close'
 import SaveLibraryDialog, { ytm3Request } from '../ysearch/SaveLibraryDialog'
 import { findLocalSongMatch } from '../ysearch/localMatch'
 import subsonic from '../subsonic'
@@ -434,7 +438,7 @@ const useStyles = makeStyles((theme) => ({
       gridTemplateColumns: 'minmax(0, 1fr) 110px 160px',
     },
     [theme.breakpoints.down('xs')]: {
-      gridTemplateColumns: 'minmax(0, 1fr) 118px',
+      gridTemplateColumns: 'minmax(0, 1fr)',
       padding: '10px 12px',
       gap: 8,
     },
@@ -457,9 +461,10 @@ const useStyles = makeStyles((theme) => ({
       gridTemplateColumns: 'minmax(0, 1fr) 110px 160px',
     },
     [theme.breakpoints.down('xs')]: {
-      gridTemplateColumns: 'minmax(0, 1fr) 118px',
-      padding: '10px 12px',
+      gridTemplateColumns: 'minmax(0, 1fr)',
+      padding: '12px',
       gap: 8,
+      cursor: 'pointer',
     },
   },
   hideSm: {
@@ -484,6 +489,9 @@ const useStyles = makeStyles((theme) => ({
     alignItems: 'center',
     gap: 12,
     minWidth: 0,
+    [theme.breakpoints.down('xs')]: {
+      alignItems: 'flex-start',
+    },
   },
   thumb: {
     width: 44,
@@ -507,6 +515,13 @@ const useStyles = makeStyles((theme) => ({
     whiteSpace: 'nowrap',
     overflow: 'hidden',
     textOverflow: 'ellipsis',
+    [theme.breakpoints.down('xs')]: {
+      whiteSpace: 'normal',
+      overflow: 'visible',
+      textOverflow: 'unset',
+      wordBreak: 'break-word',
+      lineHeight: '19px',
+    },
   },
   trackArtist: {
     fontFamily: '"Instrument Sans", sans-serif',
@@ -516,6 +531,30 @@ const useStyles = makeStyles((theme) => ({
     whiteSpace: 'nowrap',
     overflow: 'hidden',
     textOverflow: 'ellipsis',
+  },
+  mobileMetaRow: {
+    display: 'none',
+    [theme.breakpoints.down('xs')]: {
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 8,
+      marginTop: 6,
+    },
+  },
+  mobileMetaLeft: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 8,
+    flexWrap: 'wrap',
+  },
+  mobileTapHint: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 2,
+    fontFamily: '"Instrument Sans", sans-serif',
+    fontSize: 11,
+    color: STUDIO_TOKENS.onSurfaceVariant,
   },
   durationCell: {
     fontFamily: '"Spline Sans Mono", monospace',
@@ -566,8 +605,106 @@ const useStyles = makeStyles((theme) => ({
     justifyContent: 'flex-end',
     gap: 8,
     [theme.breakpoints.down('xs')]: {
-      gap: 6,
+      display: 'none',
     },
+  },
+  actionDialogPaper: {
+    borderRadius: 16,
+    backgroundColor: STUDIO_TOKENS.surfaceContainer,
+    border: `1px solid ${STUDIO_TOKENS.outline}`,
+    color: STUDIO_TOKENS.onSurface,
+    width: '92vw',
+    maxWidth: 400,
+    margin: 16,
+    padding: 20,
+    boxShadow: '0 24px 60px rgba(0, 0, 0, 0.85)',
+  },
+  modalHeader: {
+    display: 'flex',
+    alignItems: 'flex-start',
+    gap: 12,
+    marginBottom: 16,
+  },
+  modalThumb: {
+    width: 60,
+    height: 60,
+    borderRadius: 8,
+    objectFit: 'cover',
+    flexShrink: 0,
+    backgroundColor: STUDIO_TOKENS.surface,
+  },
+  modalMeta: {
+    minWidth: 0,
+    flex: 1,
+  },
+  modalTitle: {
+    fontFamily: '"Plus Jakarta Sans", sans-serif',
+    fontSize: 16,
+    fontWeight: 700,
+    lineHeight: '22px',
+    color: STUDIO_TOKENS.onSurface,
+    margin: 0,
+    wordBreak: 'break-word',
+  },
+  modalArtist: {
+    fontFamily: '"Instrument Sans", sans-serif',
+    fontSize: 13,
+    color: STUDIO_TOKENS.onSurfaceVariant,
+    margin: '4px 0 6px',
+  },
+  modalActions: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 10,
+  },
+  modalPrimaryBtn: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    width: '100%',
+    borderRadius: 9999,
+    border: 'none',
+    backgroundColor: STUDIO_TOKENS.primary,
+    color: STUDIO_TOKENS.onPrimary,
+    padding: '12px 18px',
+    fontFamily: '"Instrument Sans", sans-serif',
+    fontSize: 14,
+    fontWeight: 600,
+    cursor: 'pointer',
+    '&:disabled': {
+      backgroundColor: STUDIO_TOKENS.primaryMuted,
+      color: STUDIO_TOKENS.primary,
+      cursor: 'default',
+    },
+  },
+  modalSecondaryBtn: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    width: '100%',
+    borderRadius: 9999,
+    border: `1px solid ${STUDIO_TOKENS.outline}`,
+    backgroundColor: STUDIO_TOKENS.surface,
+    color: STUDIO_TOKENS.onSurface,
+    padding: '11px 18px',
+    fontFamily: '"Instrument Sans", sans-serif',
+    fontSize: 14,
+    fontWeight: 600,
+    cursor: 'pointer',
+  },
+  modalCloseBtn: {
+    width: '100%',
+    borderRadius: 9999,
+    border: 'none',
+    backgroundColor: 'transparent',
+    color: STUDIO_TOKENS.onSurfaceVariant,
+    padding: '8px 14px',
+    fontFamily: '"Instrument Sans", sans-serif',
+    fontSize: 13,
+    fontWeight: 600,
+    cursor: 'pointer',
   },
   primaryActionBtn: {
     display: 'inline-flex',
@@ -651,6 +788,7 @@ const SearchResults = () => {
   const currentTrackId = useSelector(
     (state) => state.player?.current?.trackId,
   )
+  const isMobileXs = useMediaQuery((theme) => theme.breakpoints.down('xs'))
 
   const urlQuery = new URLSearchParams(location.search).get('q') || ''
   const [inputValue, setInputValue] = useState(urlQuery)
@@ -671,6 +809,7 @@ const SearchResults = () => {
   const [ytError, setYtError] = useState('')
   const [queueState, setQueueState] = useState({ jobs: [], active_count: 0 })
   const [saveTarget, setSaveTarget] = useState(null)
+  const [mobileActionItem, setMobileActionItem] = useState(null)
   const [searchTrigger, setSearchTrigger] = useState(0)
   const doneIdsRef = useRef(new Set())
   const immediateYtRef = useRef(false)
@@ -1285,7 +1424,9 @@ const SearchResults = () => {
                         />
                       </span>
                       <span className={classes.hideXs}>Status</span>
-                      <span style={{ textAlign: 'right' }}>Action</span>
+                      <span className={classes.hideXs} style={{ textAlign: 'right' }}>
+                        Action
+                      </span>
                     </div>
 
                     {ytItems.map((item, idx) => {
@@ -1293,14 +1434,36 @@ const SearchResults = () => {
                       const queueJob = jobsByVideoId.get(item.id)
                       const isJobActive =
                         queueJob &&
-                        ['queued', 'enriching', 'downloading', 'tagging'].includes(
-                          queueJob.status,
-                        )
+                        [
+                          'queued',
+                          'retrying',
+                          'enriching',
+                          'downloading',
+                          'tagging',
+                        ].includes(queueJob.status)
                       const isInLocal =
                         Boolean(localMatch) || queueJob?.status === 'done'
+                      const statusLabel = isInLocal
+                        ? 'In Local'
+                        : isJobActive
+                          ? queueJob.status === 'queued'
+                            ? 'Queued'
+                            : queueJob.status === 'retrying'
+                              ? 'Retrying...'
+                              : 'Processing'
+                          : 'Not in Local'
 
                       return (
-                        <div key={item.id} className={classes.row} role="row">
+                        <div
+                          key={item.id}
+                          className={classes.row}
+                          role="row"
+                          onClick={
+                            isMobileXs
+                              ? () => setMobileActionItem(item)
+                              : undefined
+                          }
+                        >
                           <span
                             className={`${classes.indexCell} ${classes.hideSm}`}
                           >
@@ -1321,6 +1484,36 @@ const SearchResults = () => {
                               <p className={classes.trackArtist}>
                                 {item.channelTitle || 'YouTube'}
                               </p>
+                              <div className={classes.mobileMetaRow}>
+                                <div className={classes.mobileMetaLeft}>
+                                  <span
+                                    className={`${classes.statusBadge} ${
+                                      isInLocal
+                                        ? classes.badgeInLocal
+                                        : isJobActive
+                                          ? classes.badgeQueued
+                                          : classes.badgeNotLocal
+                                    }`}
+                                  >
+                                    {isInLocal && (
+                                      <CheckCircleIcon style={{ fontSize: 11 }} />
+                                    )}
+                                    <span>{statusLabel}</span>
+                                  </span>
+                                  <span className={classes.durationCell}>
+                                    {item.isLive ? (
+                                      <span className={classes.liveTag}>
+                                        LIVE
+                                      </span>
+                                    ) : (
+                                      item.lengthText || ''
+                                    )}
+                                  </span>
+                                </div>
+                                <span className={classes.mobileTapHint}>
+                                  <MoreVertIcon style={{ fontSize: 16 }} />
+                                </span>
+                              </div>
                             </div>
                           </div>
 
@@ -1349,14 +1542,8 @@ const SearchResults = () => {
                                   <CheckCircleIcon style={{ fontSize: 12 }} />
                                   <span>In Local</span>
                                 </>
-                              ) : isJobActive ? (
-                                <span>
-                                  {queueJob.status === 'queued'
-                                    ? 'Queued'
-                                    : 'Processing'}
-                                </span>
                               ) : (
-                                <span>Not in Local</span>
+                                <span>{statusLabel}</span>
                               )}
                             </span>
                           </div>
@@ -1385,7 +1572,9 @@ const SearchResults = () => {
                                     : isJobActive
                                       ? queueJob.status === 'queued'
                                         ? 'Queued'
-                                        : 'Saving...'
+                                        : queueJob.status === 'retrying'
+                                          ? 'Retrying...'
+                                          : 'Saving...'
                                       : 'Add to Queue'}
                                 </span>
                               </button>
@@ -1421,6 +1610,139 @@ const SearchResults = () => {
           )}
         </>
       )}
+
+      <Dialog
+        open={Boolean(mobileActionItem)}
+        onClose={() => setMobileActionItem(null)}
+        PaperProps={{ className: classes.actionDialogPaper }}
+      >
+        {mobileActionItem &&
+          (() => {
+            const mLocalMatch = findLocalSongMatch(mobileActionItem, localSongs)
+            const mJob = jobsByVideoId.get(mobileActionItem.id)
+            const mActive =
+              mJob &&
+              [
+                'queued',
+                'retrying',
+                'enriching',
+                'downloading',
+                'tagging',
+              ].includes(mJob.status)
+            const mInLocal = Boolean(mLocalMatch) || mJob?.status === 'done'
+            const mStatusText = mInLocal
+              ? 'In Local'
+              : mActive
+                ? mJob.status === 'queued'
+                  ? 'Queued'
+                  : mJob.status === 'retrying'
+                    ? 'Retrying...'
+                    : 'Processing'
+                : 'Not in Local'
+
+            return (
+              <>
+                <div className={classes.modalHeader}>
+                  {mobileActionItem.thumbnailUrl && (
+                    <img
+                      src={mobileActionItem.thumbnailUrl}
+                      alt={mobileActionItem.title}
+                      className={classes.modalThumb}
+                    />
+                  )}
+                  <div className={classes.modalMeta}>
+                    <h3 className={classes.modalTitle}>
+                      {mobileActionItem.title}
+                    </h3>
+                    <p className={classes.modalArtist}>
+                      {mobileActionItem.channelTitle || 'YouTube'}
+                      {mobileActionItem.lengthText
+                        ? ` • ${mobileActionItem.lengthText}`
+                        : ''}
+                    </p>
+                    <span
+                      className={`${classes.statusBadge} ${
+                        mInLocal
+                          ? classes.badgeInLocal
+                          : mActive
+                            ? classes.badgeQueued
+                            : classes.badgeNotLocal
+                      }`}
+                    >
+                      {mStatusText}
+                    </span>
+                  </div>
+                </div>
+
+                <div className={classes.modalActions}>
+                  {mLocalMatch ? (
+                    <button
+                      type="button"
+                      className={`${classes.modalPrimaryBtn} ${classes.playLocalBtn}`}
+                      onClick={() => {
+                        dispatch(setTrack(mLocalMatch))
+                        setMobileActionItem(null)
+                      }}
+                    >
+                      <PlayArrowIcon style={{ fontSize: 18 }} />
+                      <span>Play Local</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className={classes.modalPrimaryBtn}
+                      disabled={mActive || mInLocal}
+                      onClick={() => {
+                        const target = mobileActionItem
+                        setMobileActionItem(null)
+                        handleQuickQueue(target)
+                      }}
+                    >
+                      <PlaylistAddIcon style={{ fontSize: 18 }} />
+                      <span>
+                        {mInLocal
+                          ? 'Saved to Local'
+                          : mActive
+                            ? mJob.status === 'retrying'
+                              ? 'Retrying...'
+                              : 'Queued / Saving...'
+                            : 'Add to Queue'}
+                      </span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    className={classes.modalSecondaryBtn}
+                    onClick={() => {
+                      const target = mobileActionItem
+                      setMobileActionItem(null)
+                      setSaveTarget(target)
+                    }}
+                  >
+                    <EditOutlinedIcon style={{ fontSize: 18 }} />
+                    <span>Edit Metadata &amp; Save</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className={classes.modalCloseBtn}
+                    onClick={() => setMobileActionItem(null)}
+                  >
+                    <CloseIcon
+                      style={{
+                        fontSize: 15,
+                        verticalAlign: 'middle',
+                        marginRight: 4,
+                      }}
+                    />
+                    Close
+                  </button>
+                </div>
+              </>
+            )
+          })()}
+      </Dialog>
 
       <SaveLibraryDialog
         item={saveTarget}
