@@ -5,6 +5,17 @@ import {
   setConnectSnapshot,
 } from './connectActions'
 
+export function getConnectAccountKey() {
+  if (typeof localStorage === 'undefined') return ''
+  return (
+    localStorage.getItem('userId') ||
+    localStorage.getItem('username') ||
+    ''
+  )
+    .trim()
+    .toLowerCase()
+}
+
 export function serializeQueueItem(item) {
   if (!item) return null
   const song = item.song || item
@@ -35,6 +46,7 @@ class ConnectClient {
   constructor() {
     this.store = null
     this.ws = null
+    this.connectedAccountKey = ''
     this.reconnectTimer = null
     this.pingTimer = null
     this.pongTimer = null
@@ -113,8 +125,26 @@ class ConnectClient {
       }
       this.ws = null
     }
+    this.connectedAccountKey = ''
     if (this.store) {
       this.store.dispatch(setConnectConnection(false))
+      this.store.dispatch(
+        setConnectSnapshot({
+          activeDeviceId: null,
+          devices: [],
+          playback: {
+            queue: [],
+            playIndex: 0,
+            playing: false,
+            position: 0,
+            duration: 0,
+            volume: 1,
+            mode: 'order',
+            updatedAt: 0,
+            rev: 0,
+          },
+        }),
+      )
     }
   }
 
@@ -131,8 +161,13 @@ class ConnectClient {
 
   async refreshStateHttp() {
     if (localStorage.getItem('is-authenticated') !== 'true') return
+    const accountKey = getConnectAccountKey()
+    if (!accountKey) return
     try {
-      const res = await fetch('/connect-api/state', { cache: 'no-store' })
+      const res = await fetch(
+        `/connect-api/state?account=${encodeURIComponent(accountKey)}`,
+        { cache: 'no-store' },
+      )
       if (!res.ok) return
       const data = await res.json()
       if (data && data.type === 'state') {
@@ -147,7 +182,12 @@ class ConnectClient {
     if (!this.started || localStorage.getItem('is-authenticated') !== 'true') {
       return
     }
-    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
+    const accountKey = getConnectAccountKey()
+    if (
+      !this.ws ||
+      this.ws.readyState !== WebSocket.OPEN ||
+      (accountKey && this.connectedAccountKey !== accountKey)
+    ) {
       this.forceReconnect()
       return
     }
@@ -167,7 +207,13 @@ class ConnectClient {
       this.reconnectTimer = null
     }
     this.retryMs = 1000
-    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+    const accountKey = getConnectAccountKey()
+    if (
+      this.ws &&
+      this.ws.readyState === WebSocket.OPEN &&
+      accountKey &&
+      this.connectedAccountKey === accountKey
+    ) {
       this.registerDevice()
       return
     }
@@ -179,6 +225,7 @@ class ConnectClient {
       }
       this.ws = null
     }
+    this.connectedAccountKey = ''
     this.connect()
   }
 
@@ -206,26 +253,37 @@ class ConnectClient {
     })
   }
 
-  buildWsUrl() {
+  buildWsUrl(accountKey = '') {
     if (typeof window === 'undefined') return ''
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-    return `${proto}//${window.location.host}/connect-api/ws`
+    const query = accountKey ? `?account=${encodeURIComponent(accountKey)}` : ''
+    return `${proto}//${window.location.host}/connect-api/ws${query}`
   }
 
   connect() {
     if (!this.started || typeof WebSocket === 'undefined') return
-    if (localStorage.getItem('is-authenticated') !== 'true') {
+    const accountKey = getConnectAccountKey()
+    if (localStorage.getItem('is-authenticated') !== 'true' || !accountKey) {
       this.scheduleReconnect()
       return
     }
     if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
-      return
+      if (this.connectedAccountKey === accountKey) {
+        return
+      }
+      try {
+        this.ws.close()
+      } catch {
+        // Ignore
+      }
+      this.ws = null
     }
 
-    const url = this.buildWsUrl()
+    const url = this.buildWsUrl(accountKey)
     if (!url) return
 
     try {
+      this.connectedAccountKey = accountKey
       const ws = new WebSocket(url)
       this.ws = ws
 
@@ -331,6 +389,8 @@ class ConnectClient {
     if (!this.store) return
     const state = this.store.getState()
     const connect = state.connect || {}
+    const accountKey = getConnectAccountKey()
+    if (!accountKey) return
     const username =
       localStorage.getItem('username') ||
       localStorage.getItem('name') ||
@@ -340,6 +400,8 @@ class ConnectClient {
 
     this.sendRaw({
       type: 'register',
+      accountKey,
+      userId: localStorage.getItem('userId') || '',
       deviceId: connect.deviceId,
       name: connect.deviceName,
       username,
