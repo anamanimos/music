@@ -3,7 +3,8 @@ import { useNotify } from 'react-admin'
 
 const ANNOUNCER_ENABLED_KEY = 'nd_announcer_enabled'
 const ANNOUNCER_LAST_SEQ_KEY = 'nd_announcer_last_seq'
-const DUCK_VOLUME = 0.12
+const DUCK_VOLUME = 0.06
+const SPEECH_GAIN_BOOST = 1.45
 const BETWEEN_ANNOUNCEMENTS_MS = 650
 const BETWEEN_PARTS_MS = 180
 const AUDIO_PLAY_TIMEOUT_MS = 25000
@@ -84,7 +85,7 @@ async function playBellChime(ctxOverride) {
       osc.type = 'sine'
       osc.frequency.setValueAtTime(freq, now + idx * 0.13)
       gain.gain.setValueAtTime(0.001, now + idx * 0.13)
-      gain.gain.exponentialRampToValueAtTime(0.18, now + idx * 0.13 + 0.03)
+      gain.gain.exponentialRampToValueAtTime(0.26, now + idx * 0.13 + 0.03)
       gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.13 + 0.35)
       osc.connect(gain)
       gain.connect(ctx.destination)
@@ -203,7 +204,20 @@ async function playViaWebAudio(url) {
     let settled = false
     const src = ctx.createBufferSource()
     src.buffer = audioBuffer
-    src.connect(ctx.destination)
+
+    const gainNode = ctx.createGain()
+    gainNode.gain.setValueAtTime(SPEECH_GAIN_BOOST, ctx.currentTime)
+
+    const limiter = ctx.createDynamicsCompressor()
+    limiter.threshold.setValueAtTime(-2, ctx.currentTime)
+    limiter.knee.setValueAtTime(4, ctx.currentTime)
+    limiter.ratio.setValueAtTime(12, ctx.currentTime)
+    limiter.attack.setValueAtTime(0.003, ctx.currentTime)
+    limiter.release.setValueAtTime(0.1, ctx.currentTime)
+
+    src.connect(gainNode)
+    gainNode.connect(limiter)
+    limiter.connect(ctx.destination)
 
     const finish = () => {
       if (settled) return
@@ -311,7 +325,7 @@ export function useOrderAnnouncer(audioInstance, isDuckingRef) {
         isDuckingRef.current = true
         const targetDuck = Math.max(
           0.02,
-          Math.min(savedVolumeRef.current * 0.2, DUCK_VOLUME),
+          Math.min(savedVolumeRef.current * 0.1, DUCK_VOLUME),
         )
         await rampVolume(musicAudio, targetDuck, 250)
       }

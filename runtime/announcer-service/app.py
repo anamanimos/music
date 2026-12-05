@@ -2,7 +2,9 @@ import asyncio
 import os
 import queue
 import re
+import shutil
 import sqlite3
+import subprocess
 import tempfile
 import threading
 import time
@@ -18,6 +20,8 @@ os.makedirs(DATA_DIR, exist_ok=True)
 DB_PATH = os.environ.get("ANNOUNCER_DB_PATH", os.path.join(DATA_DIR, "announcer.db"))
 
 DEFAULT_VOICE = os.environ.get("ANNOUNCER_VOICE", "id-ID-GadisNeural")
+TTS_VOLUME = os.environ.get("ANNOUNCER_TTS_VOLUME", "+20%")
+FFMPEG_BIN = shutil.which("ffmpeg") or ""
 ALLOWED_VOICES = {
     "id-ID-GadisNeural",
     "id-ID-ArdiNeural",
@@ -294,14 +298,55 @@ async def _synthesize_mp3(text, voice, rate, out_path):
     last_exc = None
     for attempt in range(2):
         try:
-            communicate = edge_tts.Communicate(text=text, voice=voice, rate=rate)
+            communicate = edge_tts.Communicate(
+                text=text, voice=voice, rate=rate, volume=TTS_VOLUME
+            )
             await communicate.save(out_path)
+            _normalize_announcer_mp3(out_path)
             return
         except Exception as exc:
             last_exc = exc
             if attempt == 0:
                 await asyncio.sleep(0.35)
     raise last_exc
+
+
+def _normalize_announcer_mp3(mp3_path):
+    """Boost speech RMS loudness smoothly and prevent clipping using FFmpeg."""
+    if not FFMPEG_BIN or not os.path.isfile(mp3_path):
+        return
+    tmp_out = f"{mp3_path}.norm.mp3"
+    try:
+        proc = subprocess.run(
+            [
+                FFMPEG_BIN,
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-y",
+                "-i",
+                mp3_path,
+                "-af",
+                "acompressor=threshold=-18dB:ratio=3:attack=5:release=60:makeup=6dB,alimiter=limit=0.95",
+                "-c:a",
+                "libmp3lame",
+                "-b:a",
+                "128k",
+                tmp_out,
+            ],
+            timeout=15,
+            check=False,
+        )
+        if proc.returncode == 0 and os.path.isfile(tmp_out) and os.path.getsize(tmp_out) > 512:
+            os.replace(tmp_out, mp3_path)
+    except Exception:
+        pass
+    finally:
+        if os.path.exists(tmp_out):
+            try:
+                os.unlink(tmp_out)
+            except OSError:
+                pass
 
 
 async def _synthesize_group_audio(chunks, voice, rate):
