@@ -41,7 +41,7 @@ const EMPTY_FORM = {
   working_hours_only: true,
   days_of_week: [0, 1, 2, 3, 4, 5],
   time_of_day: '12:00',
-  messagesText: '',
+  messages: [''],
   rotation_mode: 'random',
   voice: 'id-ID-GadisNeural',
   chime: true,
@@ -284,6 +284,19 @@ const useStyles = makeStyles((theme) => ({
       borderColor: STUDIO_TOKENS.primary,
     },
   },
+  variationHeader: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    marginBottom: 6,
+  },
+  variationBlock: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 6,
+    marginBottom: 8,
+  },
   textarea: {
     width: '100%',
     boxSizing: 'border-box',
@@ -433,6 +446,10 @@ const ScheduleDialog = ({ open, onClose }) => {
   }
 
   const openEdit = (item) => {
+    const msgs =
+      Array.isArray(item.messages) && item.messages.length > 0
+        ? item.messages
+        : ['']
     setForm({
       id: item.id,
       name: item.name || '',
@@ -442,7 +459,7 @@ const ScheduleDialog = ({ open, onClose }) => {
       working_hours_only: Boolean(item.working_hours_only),
       days_of_week: item.days_of_week || [0, 1, 2, 3, 4, 5],
       time_of_day: item.time_of_day || '12:00',
-      messagesText: (item.messages || []).join('\n'),
+      messages: msgs,
       rotation_mode: item.rotation_mode || 'random',
       voice: item.voice || 'id-ID-GadisNeural',
       chime: item.chime !== false,
@@ -467,8 +484,7 @@ const ScheduleDialog = ({ open, onClose }) => {
   const handleSave = async (e) => {
     e.preventDefault()
     if (saving) return
-    const messages = form.messagesText
-      .split(/\r?\n/)
+    const messages = (form.messages || [])
       .map((s) => s.trim())
       .filter(Boolean)
     if (!form.name.trim()) {
@@ -734,23 +750,81 @@ const ScheduleDialog = ({ open, onClose }) => {
             )}
 
             <div>
-              <label className={classes.fieldLabel}>
-                Variasi Teks Pengumuman (1 baris = 1 kalimat variasi)
-              </label>
-              <textarea
-                value={form.messagesText}
-                onChange={(e) =>
-                  setForm((p) => ({ ...p, messagesText: e.target.value }))
-                }
-                placeholder={
-                  'Sekarang pukul {jam}, jangan lupa cek resi dan stok barang ya.\nHari {hari} ini semangat melayani pelanggan terbaik!\nInfo berkala pukul {jam}: pastikan area packing tetap rapi.'
-                }
-                className={classes.textarea}
-              />
-              <p className={classes.hintText} style={{ marginTop: 6, fontSize: 11 }}>
-                Placeholder otomatis: {'{jam}'}, {'{hari}'}, {'{tanggal}'}.
-                Tambahkan beberapa baris kalimat agar suara selalu bervariasi.
-              </p>
+              <div className={classes.variationHeader}>
+                <label className={classes.fieldLabel} style={{ marginBottom: 0 }}>
+                  Teks Pengumuman (1 kotak = 1 MP3 utuh penuh)
+                </label>
+                {form.messages.length > 1 && (
+                  <button
+                    type="button"
+                    className={classes.smallActionBtn}
+                    onClick={() =>
+                      setForm((p) => ({
+                        ...p,
+                        messages: [p.messages.filter((m) => m.trim()).join('\n')],
+                      }))
+                    }
+                  >
+                    Gabung Jadi 1 MP3
+                  </button>
+                )}
+              </div>
+
+              {form.messages.map((msgText, idx) => (
+                <div key={idx} className={classes.variationBlock}>
+                  {form.messages.length > 1 && (
+                    <div className={classes.variationHeader} style={{ marginBottom: 2 }}>
+                      <span className={classes.hintText} style={{ fontSize: 11 }}>
+                        Variasi #{idx + 1} (dibacakan penuh menjadi 1 MP3)
+                      </span>
+                      <IconButton
+                        size="small"
+                        aria-label={`Hapus Variasi ${idx + 1}`}
+                        onClick={() =>
+                          setForm((p) => ({
+                            ...p,
+                            messages: p.messages.filter((_, i) => i !== idx),
+                          }))
+                        }
+                        style={{ color: STUDIO_TOKENS.onSurfaceVariant, padding: 2 }}
+                      >
+                        <DeleteOutlineIcon style={{ fontSize: 16 }} />
+                      </IconButton>
+                    </div>
+                  )}
+                  <textarea
+                    value={msgText}
+                    onChange={(e) => {
+                      const val = e.target.value
+                      setForm((p) => ({
+                        ...p,
+                        messages: p.messages.map((m, i) => (i === idx ? val : m)),
+                      }))
+                    }}
+                    placeholder={
+                      'Teman-teman, yuk kita selalu teliti dan berhati-hati dalam bekerja.\nJangan lupa, selalu cek kembali konsep sebelum mulai dikerjakan.\nSemua baris dalam kotak ini akan digabung menjadi 1 MP3 utuh.'
+                    }
+                    className={classes.textarea}
+                  />
+                </div>
+              ))}
+
+              <div className={classes.inlineRow} style={{ justifyContent: 'space-between' }}>
+                <p className={classes.hintText} style={{ fontSize: 11 }}>
+                  Placeholder: {'{jam}'}, {'{hari}'}, {'{tanggal}'}. Semua baris di kotak
+                  dibaca penuh menjadi 1 MP3.
+                </p>
+                <button
+                  type="button"
+                  className={classes.smallActionBtn}
+                  onClick={() =>
+                    setForm((p) => ({ ...p, messages: [...p.messages, ''] }))
+                  }
+                >
+                  <AddIcon style={{ fontSize: 14 }} />
+                  <span>Tambah Variasi Lain</span>
+                </button>
+              </div>
             </div>
 
             <div>

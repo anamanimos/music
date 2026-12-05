@@ -7,7 +7,7 @@ const DUCK_VOLUME = 0.06
 const SPEECH_GAIN_BOOST = 1.45
 const BETWEEN_ANNOUNCEMENTS_MS = 650
 const BETWEEN_PARTS_MS = 180
-const AUDIO_PLAY_TIMEOUT_MS = 25000
+const AUDIO_PLAY_TIMEOUT_MS = 180000
 
 // 1-sample silent PCM WAV for priming the shared HTMLAudioElement on iOS Safari
 const SILENT_WAV_DATA_URI =

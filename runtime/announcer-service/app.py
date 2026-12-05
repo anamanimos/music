@@ -334,15 +334,7 @@ def _build_text_from_payload(data):
     return ", ".join(parts)
 
 
-async def _synthesize_mp3(text, voice, rate, out_path):
-    cache_key = hashlib.sha256(
-        f"{voice}|{rate}|{TTS_VOLUME}|{text}".encode("utf-8")
-    ).hexdigest()[:24]
-    cached_path = os.path.join(CACHE_DIR, f"{cache_key}.mp3")
-    if os.path.isfile(cached_path) and os.path.getsize(cached_path) > 512:
-        shutil.copy2(cached_path, out_path)
-        return
-
+async def _synthesize_raw_mp3(text, voice, rate, out_path):
     last_exc = None
     for attempt in range(2):
         try:
@@ -350,17 +342,6 @@ async def _synthesize_mp3(text, voice, rate, out_path):
                 text=text, voice=voice, rate=rate, volume=TTS_VOLUME
             )
             await communicate.save(out_path)
-            _normalize_announcer_mp3(out_path)
-            tmp_cache = f"{cached_path}.{uuid.uuid4().hex}.tmp"
-            try:
-                shutil.copy2(out_path, tmp_cache)
-                os.replace(tmp_cache, cached_path)
-            except Exception:
-                if os.path.exists(tmp_cache):
-                    try:
-                        os.unlink(tmp_cache)
-                    except OSError:
-                        pass
             return
         except Exception as exc:
             last_exc = exc
@@ -372,7 +353,7 @@ async def _synthesize_mp3(text, voice, rate, out_path):
 def _normalize_announcer_mp3(mp3_path):
     """Boost speech RMS loudness smoothly and prevent clipping using FFmpeg."""
     if not FFMPEG_BIN or not os.path.isfile(mp3_path):
-        return
+        return False
     tmp_out = f"{mp3_path}.norm.mp3"
     try:
         proc = subprocess.run(
@@ -392,11 +373,12 @@ def _normalize_announcer_mp3(mp3_path):
                 "128k",
                 tmp_out,
             ],
-            timeout=15,
+            timeout=30,
             check=False,
         )
         if proc.returncode == 0 and os.path.isfile(tmp_out) and os.path.getsize(tmp_out) > 512:
             os.replace(tmp_out, mp3_path)
+            return True
     except Exception:
         pass
     finally:
@@ -405,6 +387,48 @@ def _normalize_announcer_mp3(mp3_path):
                 os.unlink(tmp_out)
             except OSError:
                 pass
+    return False
+
+
+def _merge_chunks_to_single_mp3(chunk_paths, final_path):
+    """Concatenate and normalize multiple synthesized chunk MP3s into 1 seamless MP3."""
+    if not FFMPEG_BIN or not chunk_paths:
+        return False
+    if len(chunk_paths) == 1:
+        shutil.copy2(chunk_paths[0], final_path)
+        _normalize_announcer_mp3(final_path)
+        return os.path.isfile(final_path) and os.path.getsize(final_path) > 512
+
+    cmd = [FFMPEG_BIN, "-hide_banner", "-loglevel", "error", "-y"]
+    for p in chunk_paths:
+        cmd.extend(["-i", p])
+    inputs_tag = "".join(f"[{i}:a]" for i in range(len(chunk_paths)))
+    filter_expr = (
+        f"{inputs_tag}concat=n={len(chunk_paths)}:v=0:a=1,"
+        "acompressor=threshold=-18dB:ratio=3:attack=5:release=60:makeup=6dB,"
+        "alimiter=limit=0.95"
+    )
+    tmp_out = f"{final_path}.merged.mp3"
+    cmd.extend(["-filter_complex", filter_expr, "-c:a", "libmp3lame", "-b:a", "128k", tmp_out])
+    try:
+        proc = subprocess.run(cmd, timeout=45, check=False)
+        if proc.returncode == 0 and os.path.isfile(tmp_out) and os.path.getsize(tmp_out) > 512:
+            os.replace(tmp_out, final_path)
+            return True
+    except Exception:
+        pass
+    finally:
+        if os.path.exists(tmp_out):
+            try:
+                os.unlink(tmp_out)
+            except OSError:
+                pass
+    return False
+
+
+async def _synthesize_mp3(text, voice, rate, out_path):
+    await _synthesize_raw_mp3(text, voice, rate, out_path)
+    _normalize_announcer_mp3(out_path)
 
 
 async def _synthesize_group_audio(chunks, voice, rate):
@@ -414,37 +438,123 @@ async def _synthesize_group_audio(chunks, voice, rate):
     async def run_one(audio_id, chunk_text):
         out_path = os.path.join(AUDIO_DIR, f"{audio_id}.mp3")
         async with sem:
-            await _synthesize_mp3(chunk_text, voice, rate, out_path)
-        return audio_id, chunk_text
+            await _synthesize_raw_mp3(chunk_text, voice, rate, out_path)
+        return audio_id, chunk_text, out_path
 
     return await asyncio.gather(*(run_one(aid, txt) for aid, txt in jobs))
 
 
+def _save_to_cache(src_path, cache_path):
+    tmp_cache = f"{cache_path}.{uuid.uuid4().hex}.tmp"
+    try:
+        shutil.copy2(src_path, tmp_cache)
+        os.replace(tmp_cache, cache_path)
+    except Exception:
+        if os.path.exists(tmp_cache):
+            try:
+                os.unlink(tmp_cache)
+            except OSError:
+                pass
+
+
 def _process_group_sync(job):
+    full_text = job["full_text"]
+    voice = job["voice"]
+    rate = job["rate"]
+
+    cache_key = hashlib.sha256(
+        f"v2|{voice}|{rate}|{TTS_VOLUME}|{full_text}".encode("utf-8")
+    ).hexdigest()[:24]
+    cached_path = os.path.join(CACHE_DIR, f"{cache_key}.mp3")
+
+    if os.path.isfile(cached_path) and os.path.getsize(cached_path) > 512:
+        final_id = uuid.uuid4().hex
+        final_path = os.path.join(AUDIO_DIR, f"{final_id}.mp3")
+        shutil.copy2(cached_path, final_path)
+        created_ts = time.time()
+        with EVENTS_LOCK:
+            seq = _next_seq()
+            event = {
+                "seq": seq,
+                "id": final_id,
+                "text": full_text,
+                "group_id": job["group_id"],
+                "group_text": full_text,
+                "part_index": 1,
+                "part_count": 1,
+                "voice": voice,
+                "chime": job["chime"],
+                "audio_url": f"/announce-api/audio/{final_id}.mp3",
+                "created_at": created_ts,
+                "held_digest": job["held_digest"],
+            }
+            EVENTS.append(event)
+            if len(EVENTS) > MAX_EVENTS:
+                del EVENTS[: len(EVENTS) - MAX_EVENTS]
+        return [event]
+
     loop = asyncio.new_event_loop()
     try:
         asyncio.set_event_loop(loop)
         results = loop.run_until_complete(
-            _synthesize_group_audio(job["chunks"], job["voice"], job["rate"])
+            _synthesize_group_audio(job["chunks"], voice, rate)
         )
     finally:
         loop.close()
+
+    chunk_paths = [item[2] for item in results]
+    final_id = uuid.uuid4().hex
+    final_path = os.path.join(AUDIO_DIR, f"{final_id}.mp3")
+    merged_ok = _merge_chunks_to_single_mp3(chunk_paths, final_path)
+
+    if merged_ok:
+        for p in chunk_paths:
+            try:
+                os.unlink(p)
+            except OSError:
+                pass
+        _save_to_cache(final_path, cached_path)
+        created_ts = time.time()
+        with EVENTS_LOCK:
+            seq = _next_seq()
+            event = {
+                "seq": seq,
+                "id": final_id,
+                "text": full_text,
+                "group_id": job["group_id"],
+                "group_text": full_text,
+                "part_index": 1,
+                "part_count": 1,
+                "voice": voice,
+                "chime": job["chime"],
+                "audio_url": f"/announce-api/audio/{final_id}.mp3",
+                "created_at": created_ts,
+                "held_digest": job["held_digest"],
+            }
+            EVENTS.append(event)
+            if len(EVENTS) > MAX_EVENTS:
+                del EVENTS[: len(EVENTS) - MAX_EVENTS]
+        return [event]
+
+    # Fallback when FFmpeg is absent: normalize individually and emit ordered chunks
+    for p in chunk_paths:
+        _normalize_announcer_mp3(p)
 
     total_parts = len(results)
     created_ts = time.time()
     emitted = []
     with EVENTS_LOCK:
-        for idx, (audio_id, chunk_text) in enumerate(results, start=1):
+        for idx, (audio_id, chunk_text, _) in enumerate(results, start=1):
             seq = _next_seq()
             event = {
                 "seq": seq,
                 "id": audio_id,
                 "text": chunk_text,
                 "group_id": job["group_id"],
-                "group_text": job["full_text"],
+                "group_text": full_text,
                 "part_index": idx,
                 "part_count": total_parts,
-                "voice": job["voice"],
+                "voice": voice,
                 "chime": job["chime"] if idx == 1 else False,
                 "audio_url": f"/announce-api/audio/{audio_id}.mp3",
                 "created_at": created_ts,
@@ -569,13 +679,19 @@ def _normalize_time_hhmm(raw_time):
 
 def _clean_messages(raw_messages):
     if isinstance(raw_messages, str):
-        lines = raw_messages.splitlines()
+        blocks = re.split(r"\r?\n\s*---+\s*\r?\n", raw_messages)
     elif isinstance(raw_messages, list):
-        lines = [str(m) for m in raw_messages]
+        blocks = [str(m) for m in raw_messages]
     else:
-        lines = []
-    cleaned = [re.sub(r"\s+", " ", line).strip()[:MAX_TEXT_CHARS] for line in lines]
-    return [line for line in cleaned if line]
+        blocks = []
+
+    cleaned = []
+    for block in blocks:
+        lines = [re.sub(r"[ \t]+", " ", ln).strip() for ln in block.splitlines()]
+        joined = "\n".join(ln for ln in lines if ln).strip()[:MAX_TEXT_CHARS]
+        if joined:
+            cleaned.append(joined)
+    return cleaned
 
 
 def _pick_variation(messages, rotation_mode, last_index):
