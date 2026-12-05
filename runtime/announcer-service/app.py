@@ -1,6 +1,9 @@
 import asyncio
+import hashlib
+import json
 import os
 import queue
+import random
 import re
 import shutil
 import sqlite3
@@ -8,6 +11,8 @@ import subprocess
 import tempfile
 import threading
 import time
+import urllib.error
+import urllib.request
 import uuid
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
@@ -22,6 +27,9 @@ DB_PATH = os.environ.get("ANNOUNCER_DB_PATH", os.path.join(DATA_DIR, "announcer.
 DEFAULT_VOICE = os.environ.get("ANNOUNCER_VOICE", "id-ID-GadisNeural")
 TTS_VOLUME = os.environ.get("ANNOUNCER_TTS_VOLUME", "+20%")
 FFMPEG_BIN = shutil.which("ffmpeg") or ""
+NAVIDROME_URL = os.environ.get("NAVIDROME_URL", "http://127.0.0.1:4533").rstrip("/")
+CACHE_DIR = os.path.join(DATA_DIR, "cache")
+os.makedirs(CACHE_DIR, exist_ok=True)
 ALLOWED_VOICES = {
     "id-ID-GadisNeural",
     "id-ID-ArdiNeural",
@@ -54,8 +62,15 @@ app = Flask(__name__)
 
 EVENTS_LOCK = threading.Lock()
 RELEASE_LOCK = threading.Lock()
+SCHED_LOCK = threading.Lock()
 SYNTH_QUEUE = queue.Queue()
 EVENTS = []
+
+DAY_NAMES_ID = ["Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu"]
+MONTH_NAMES_ID = [
+    "Januari", "Februari", "Maret", "April", "Mei", "Juni",
+    "Juli", "Agustus", "September", "Oktober", "November", "Desember",
+]
 
 
 def _parse_hhmm(value, fallback):
@@ -117,6 +132,31 @@ def _init_db():
         )
         conn.execute(
             "INSERT OR IGNORE INTO meta_state (key, value) VALUES ('seq_counter', '0')"
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS scheduled_announcements (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                enabled INTEGER NOT NULL DEFAULT 1,
+                schedule_type TEXT NOT NULL DEFAULT 'interval',
+                interval_value INTEGER NOT NULL DEFAULT 60,
+                interval_unit TEXT NOT NULL DEFAULT 'minutes',
+                working_hours_only INTEGER NOT NULL DEFAULT 1,
+                days_of_week TEXT NOT NULL DEFAULT '0,1,2,3,4,5',
+                time_of_day TEXT NOT NULL DEFAULT '09:00',
+                messages_json TEXT NOT NULL,
+                rotation_mode TEXT NOT NULL DEFAULT 'random',
+                last_index INTEGER NOT NULL DEFAULT -1,
+                voice TEXT NOT NULL DEFAULT 'id-ID-GadisNeural',
+                rate TEXT NOT NULL DEFAULT '+0%',
+                chime INTEGER NOT NULL DEFAULT 1,
+                last_run_at REAL,
+                last_run_slot TEXT NOT NULL DEFAULT '',
+                created_at REAL NOT NULL,
+                updated_at REAL NOT NULL
+            )
+            """
         )
         conn.commit()
 
@@ -295,6 +335,14 @@ def _build_text_from_payload(data):
 
 
 async def _synthesize_mp3(text, voice, rate, out_path):
+    cache_key = hashlib.sha256(
+        f"{voice}|{rate}|{TTS_VOLUME}|{text}".encode("utf-8")
+    ).hexdigest()[:24]
+    cached_path = os.path.join(CACHE_DIR, f"{cache_key}.mp3")
+    if os.path.isfile(cached_path) and os.path.getsize(cached_path) > 512:
+        shutil.copy2(cached_path, out_path)
+        return
+
     last_exc = None
     for attempt in range(2):
         try:
@@ -303,6 +351,16 @@ async def _synthesize_mp3(text, voice, rate, out_path):
             )
             await communicate.save(out_path)
             _normalize_announcer_mp3(out_path)
+            tmp_cache = f"{cached_path}.{uuid.uuid4().hex}.tmp"
+            try:
+                shutil.copy2(out_path, tmp_cache)
+                os.replace(tmp_cache, cached_path)
+            except Exception:
+                if os.path.exists(tmp_cache):
+                    try:
+                        os.unlink(tmp_cache)
+                    except OSError:
+                        pass
             return
         except Exception as exc:
             last_exc = exc
@@ -487,6 +545,208 @@ def _flush_held_orders_if_ready(now_dt=None):
         return released
 
 
+def _count_enabled_schedules():
+    with _db_connect() as conn:
+        row = conn.execute(
+            "SELECT COUNT(*) AS cnt FROM scheduled_announcements WHERE enabled = 1"
+        ).fetchone()
+        return int(row["cnt"]) if row else 0
+
+
+def _parse_days(raw_days):
+    if isinstance(raw_days, list):
+        items = raw_days
+    else:
+        items = str(raw_days or "").split(",")
+    valid = sorted({int(x) for x in items if str(x).strip().isdigit() and 0 <= int(x) <= 6})
+    return valid if valid else [0, 1, 2, 3, 4, 5]
+
+
+def _normalize_time_hhmm(raw_time):
+    hh, mm = _parse_hhmm(str(raw_time or "09:00"), (9, 0))
+    return f"{hh:02d}:{mm:02d}"
+
+
+def _clean_messages(raw_messages):
+    if isinstance(raw_messages, str):
+        lines = raw_messages.splitlines()
+    elif isinstance(raw_messages, list):
+        lines = [str(m) for m in raw_messages]
+    else:
+        lines = []
+    cleaned = [re.sub(r"\s+", " ", line).strip()[:MAX_TEXT_CHARS] for line in lines]
+    return [line for line in cleaned if line]
+
+
+def _pick_variation(messages, rotation_mode, last_index):
+    count = len(messages)
+    if count == 0:
+        return -1, ""
+    if count == 1:
+        return 0, messages[0]
+    if rotation_mode == "sequential":
+        idx = (int(last_index) + 1) % count
+        return idx, messages[idx]
+    choices = [i for i in range(count) if i != int(last_index)]
+    idx = random.choice(choices) if choices else 0
+    return idx, messages[idx]
+
+
+def _render_schedule_text(template, now_dt=None):
+    cur = now_dt or _get_now()
+    hari = DAY_NAMES_ID[cur.weekday()]
+    bulan = MONTH_NAMES_ID[cur.month - 1]
+    tanggal = f"{cur.day:02d} {bulan} {cur.year}"
+    jam = cur.strftime("%H:%M")
+    rendered = re.sub(r"\{jam\}", jam, template, flags=re.IGNORECASE)
+    rendered = re.sub(r"\{hari\}", hari, rendered, flags=re.IGNORECASE)
+    rendered = re.sub(r"\{tanggal\}", tanggal, rendered, flags=re.IGNORECASE)
+    return rendered
+
+
+def _serialize_schedule(row):
+    try:
+        messages = json.loads(row["messages_json"] or "[]")
+    except Exception:
+        messages = []
+    return {
+        "id": row["id"],
+        "name": row["name"],
+        "enabled": bool(row["enabled"]),
+        "schedule_type": row["schedule_type"],
+        "interval_value": row["interval_value"],
+        "interval_unit": row["interval_unit"],
+        "working_hours_only": bool(row["working_hours_only"]),
+        "days_of_week": _parse_days(row["days_of_week"]),
+        "time_of_day": row["time_of_day"],
+        "messages": messages,
+        "rotation_mode": row["rotation_mode"],
+        "last_index": row["last_index"],
+        "voice": row["voice"],
+        "rate": row["rate"],
+        "chime": bool(row["chime"]),
+        "last_run_at": row["last_run_at"],
+        "last_run_slot": row["last_run_slot"] or "",
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+    }
+
+
+def _trigger_schedule_row(row, now_dt=None, force_emit=False):
+    cur = now_dt or _get_now()
+    try:
+        messages = json.loads(row["messages_json"] or "[]")
+    except Exception:
+        messages = []
+    if not messages:
+        return None
+    next_idx, raw_text = _pick_variation(messages, row["rotation_mode"], row["last_index"])
+    rendered = _render_schedule_text(raw_text, cur)
+    voice = row["voice"] if row["voice"] in ALLOWED_VOICES else DEFAULT_VOICE
+    info = _enqueue_announcement_async(
+        rendered,
+        voice,
+        row["rate"] or "+0%",
+        bool(row["chime"]),
+        held_digest=False,
+    )
+    if not info:
+        return None
+    slot_key = cur.strftime("%Y-%m-%d ") + (row["time_of_day"] or cur.strftime("%H:%M"))
+    now_ts = cur.timestamp()
+    with _db_connect() as conn:
+        if force_emit:
+            conn.execute(
+                "UPDATE scheduled_announcements SET last_index = ?, last_run_at = ?, updated_at = ? WHERE id = ?",
+                (next_idx, now_ts, now_ts, row["id"]),
+            )
+        else:
+            conn.execute(
+                "UPDATE scheduled_announcements SET last_index = ?, last_run_at = ?, last_run_slot = ?, updated_at = ? WHERE id = ?",
+                (next_idx, now_ts, slot_key, now_ts, row["id"]),
+            )
+        conn.commit()
+    return info
+
+
+def _run_due_schedules(now_dt=None):
+    cur = now_dt or _get_now()
+    now_ts = cur.timestamp()
+    with SCHED_LOCK:
+        # Yield to any active/queued ERP order synthesis so orders always take priority
+        if not SYNTH_QUEUE.empty():
+            return []
+        with _db_connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM scheduled_announcements WHERE enabled = 1 ORDER BY id ASC"
+            ).fetchall()
+
+        fired = []
+        for row in rows:
+            stype = row["schedule_type"]
+            if stype == "interval":
+                if row["working_hours_only"] and not is_within_working_hours(cur):
+                    continue
+                unit_sec = 3600 if row["interval_unit"] == "hours" else 60
+                period_sec = max(60, int(row["interval_value"] or 1) * unit_sec)
+                base_ts = row["last_run_at"] if row["last_run_at"] is not None else row["created_at"]
+                if now_ts - float(base_ts) >= period_sec:
+                    info = _trigger_schedule_row(row, cur, force_emit=False)
+                    if info:
+                        fired.append(info)
+            elif stype == "weekly":
+                allowed_days = set(_parse_days(row["days_of_week"]))
+                if cur.weekday() not in allowed_days:
+                    continue
+                hh, mm = _parse_hhmm(row["time_of_day"], (9, 0))
+                target_dt = cur.replace(hour=hh, minute=mm, second=0, microsecond=0)
+                diff = (cur - target_dt).total_seconds()
+                slot_key = target_dt.strftime("%Y-%m-%d %H:%M")
+                if 0 <= diff < 90 and (row["last_run_slot"] or "") != slot_key:
+                    info = _trigger_schedule_row(row, cur, force_emit=False)
+                    if info:
+                        fired.append(info)
+        return fired
+
+
+def _scheduler_loop():
+    while True:
+        try:
+            _run_due_schedules()
+        except Exception as exc:
+            print(f"[announcer] Scheduler error: {exc}", flush=True)
+        time.sleep(5)
+
+
+threading.Thread(target=_scheduler_loop, daemon=True).start()
+
+
+def _require_admin():
+    auth_hdr = (
+        request.headers.get("X-ND-Authorization")
+        or request.headers.get("Authorization")
+        or ""
+    ).strip()
+    if not auth_hdr:
+        return False, (jsonify({"error": "Authentication required"}), 401)
+    req = urllib.request.Request(
+        f"{NAVIDROME_URL}/api/user?_end=1&_start=0",
+        headers={"X-ND-Authorization": auth_hdr},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=4) as resp:
+            if resp.status == 200:
+                return True, None
+    except urllib.error.HTTPError as err:
+        return False, (
+            jsonify({"error": "Admin privileges required"}),
+            403 if err.code == 403 else 401,
+        )
+    except Exception:
+        return False, (jsonify({"error": "Unable to verify admin session"}), 503)
+    return False, (jsonify({"error": "Admin privileges required"}), 403)
+
+
 def _work_schedule_payload():
     return {
         "days": "Mon-Sat",
@@ -506,12 +766,241 @@ def health():
             "default_voice": DEFAULT_VOICE,
             "within_working_hours": is_within_working_hours(),
             "held_count": _count_held_orders(),
+            "schedule_count": _count_enabled_schedules(),
             "queue_depth": SYNTH_QUEUE.qsize(),
             "chunk_max_chars": CHUNK_MAX_CHARS,
             "max_text_chars": MAX_TEXT_CHARS,
             "work_schedule": _work_schedule_payload(),
         }
     )
+
+
+@app.route("/schedules", methods=["GET"])
+def list_schedules():
+    ok, err_resp = _require_admin()
+    if not ok:
+        return err_resp
+    with _db_connect() as conn:
+        rows = conn.execute(
+            "SELECT * FROM scheduled_announcements ORDER BY id DESC"
+        ).fetchall()
+    now_dt = _get_now()
+    return jsonify(
+        {
+            "ok": True,
+            "items": [_serialize_schedule(r) for r in rows],
+            "server_time": now_dt.strftime("%H:%M"),
+            "timezone": WORK_TZ_NAME,
+            "within_working_hours": is_within_working_hours(now_dt),
+        }
+    )
+
+
+@app.route("/schedules", methods=["POST"])
+def create_schedule():
+    ok, err_resp = _require_admin()
+    if not ok:
+        return err_resp
+    data = request.get_json(silent=True) or {}
+    name = (data.get("name") or "").strip()[:80]
+    messages = _clean_messages(data.get("messages"))
+    if not name:
+        return jsonify({"error": "Nama jadwal wajib diisi"}), 400
+    if not messages:
+        return jsonify({"error": "Minimal 1 teks pengumuman wajib diisi"}), 400
+
+    schedule_type = data.get("schedule_type")
+    if schedule_type not in ("interval", "weekly"):
+        schedule_type = "interval"
+    try:
+        interval_value = max(1, min(1440, int(data.get("interval_value") or 60)))
+    except (TypeError, ValueError):
+        interval_value = 60
+    interval_unit = "hours" if data.get("interval_unit") == "hours" else "minutes"
+    working_hours_only = 1 if data.get("working_hours_only", True) else 0
+    days_csv = ",".join(str(d) for d in _parse_days(data.get("days_of_week")))
+    time_of_day = _normalize_time_hhmm(data.get("time_of_day"))
+    rotation_mode = "sequential" if data.get("rotation_mode") == "sequential" else "random"
+    voice = (data.get("voice") or DEFAULT_VOICE).strip()
+    if voice not in ALLOWED_VOICES:
+        voice = DEFAULT_VOICE
+    chime = 1 if data.get("chime", True) else 0
+    enabled = 1 if data.get("enabled", True) else 0
+    now_ts = time.time()
+
+    with _db_connect() as conn:
+        cur = conn.execute(
+            """
+            INSERT INTO scheduled_announcements (
+                name, enabled, schedule_type, interval_value, interval_unit,
+                working_hours_only, days_of_week, time_of_day, messages_json,
+                rotation_mode, last_index, voice, rate, chime, last_run_at,
+                last_run_slot, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, -1, ?, '+0%', ?, NULL, '', ?, ?)
+            """,
+            (
+                name,
+                enabled,
+                schedule_type,
+                interval_value,
+                interval_unit,
+                working_hours_only,
+                days_csv,
+                time_of_day,
+                json.dumps(messages, ensure_ascii=False),
+                rotation_mode,
+                voice,
+                chime,
+                now_ts,
+                now_ts,
+            ),
+        )
+        new_id = cur.lastrowid
+        row = conn.execute(
+            "SELECT * FROM scheduled_announcements WHERE id = ?", (new_id,)
+        ).fetchone()
+        conn.commit()
+    return jsonify({"ok": True, "item": _serialize_schedule(row)}), 201
+
+
+@app.route("/schedules/<int:sched_id>", methods=["PUT"])
+def update_schedule(sched_id):
+    ok, err_resp = _require_admin()
+    if not ok:
+        return err_resp
+    data = request.get_json(silent=True) or {}
+    with _db_connect() as conn:
+        row = conn.execute(
+            "SELECT * FROM scheduled_announcements WHERE id = ?", (sched_id,)
+        ).fetchone()
+        if not row:
+            return jsonify({"error": "Jadwal tidak ditemukan"}), 404
+
+        name = (data["name"].strip()[:80] if "name" in data else row["name"])
+        if not name:
+            return jsonify({"error": "Nama jadwal wajib diisi"}), 400
+
+        if "messages" in data:
+            messages = _clean_messages(data.get("messages"))
+            if not messages:
+                return jsonify({"error": "Minimal 1 teks pengumuman wajib diisi"}), 400
+            messages_json = json.dumps(messages, ensure_ascii=False)
+        else:
+            messages_json = row["messages_json"]
+
+        schedule_type = (
+            data["schedule_type"]
+            if data.get("schedule_type") in ("interval", "weekly")
+            else row["schedule_type"]
+        )
+        try:
+            interval_value = (
+                max(1, min(1440, int(data["interval_value"])))
+                if "interval_value" in data
+                else row["interval_value"]
+            )
+        except (TypeError, ValueError):
+            interval_value = row["interval_value"]
+        interval_unit = (
+            ("hours" if data["interval_unit"] == "hours" else "minutes")
+            if "interval_unit" in data
+            else row["interval_unit"]
+        )
+        working_hours_only = (
+            (1 if data["working_hours_only"] else 0)
+            if "working_hours_only" in data
+            else row["working_hours_only"]
+        )
+        days_csv = (
+            ",".join(str(d) for d in _parse_days(data["days_of_week"]))
+            if "days_of_week" in data
+            else row["days_of_week"]
+        )
+        time_of_day = (
+            _normalize_time_hhmm(data["time_of_day"])
+            if "time_of_day" in data
+            else row["time_of_day"]
+        )
+        rotation_mode = (
+            ("sequential" if data["rotation_mode"] == "sequential" else "random")
+            if "rotation_mode" in data
+            else row["rotation_mode"]
+        )
+        voice = row["voice"]
+        if "voice" in data and data["voice"] in ALLOWED_VOICES:
+            voice = data["voice"]
+        chime = (1 if data["chime"] else 0) if "chime" in data else row["chime"]
+        enabled = (1 if data["enabled"] else 0) if "enabled" in data else row["enabled"]
+        now_ts = time.time()
+
+        # Reset run slot if weekly time changed so updated time fires cleanly today
+        last_run_slot = "" if time_of_day != row["time_of_day"] else row["last_run_slot"]
+
+        conn.execute(
+            """
+            UPDATE scheduled_announcements
+            SET name = ?, enabled = ?, schedule_type = ?, interval_value = ?,
+                interval_unit = ?, working_hours_only = ?, days_of_week = ?,
+                time_of_day = ?, messages_json = ?, rotation_mode = ?,
+                voice = ?, chime = ?, last_run_slot = ?, updated_at = ?
+            WHERE id = ?
+            """,
+            (
+                name,
+                enabled,
+                schedule_type,
+                interval_value,
+                interval_unit,
+                working_hours_only,
+                days_csv,
+                time_of_day,
+                messages_json,
+                rotation_mode,
+                voice,
+                chime,
+                last_run_slot,
+                now_ts,
+                sched_id,
+            ),
+        )
+        updated = conn.execute(
+            "SELECT * FROM scheduled_announcements WHERE id = ?", (sched_id,)
+        ).fetchone()
+        conn.commit()
+    return jsonify({"ok": True, "item": _serialize_schedule(updated)})
+
+
+@app.route("/schedules/<int:sched_id>", methods=["DELETE"])
+def delete_schedule(sched_id):
+    ok, err_resp = _require_admin()
+    if not ok:
+        return err_resp
+    with _db_connect() as conn:
+        cur = conn.execute(
+            "DELETE FROM scheduled_announcements WHERE id = ?", (sched_id,)
+        )
+        conn.commit()
+        if cur.rowcount == 0:
+            return jsonify({"error": "Jadwal tidak ditemukan"}), 404
+    return jsonify({"ok": True})
+
+
+@app.route("/schedules/<int:sched_id>/run", methods=["POST"])
+def run_schedule_now(sched_id):
+    ok, err_resp = _require_admin()
+    if not ok:
+        return err_resp
+    with SCHED_LOCK:
+        with _db_connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM scheduled_announcements WHERE id = ?", (sched_id,)
+            ).fetchone()
+        if not row:
+            return jsonify({"error": "Jadwal tidak ditemukan"}), 404
+        info = _trigger_schedule_row(row, _get_now(), force_emit=True)
+        if not info:
+            return jsonify({"error": "Teks variasi kosong"}), 400
+    return jsonify({"ok": True, "queued": True, **info}), 202
 
 
 @app.route("/held", methods=["GET"])

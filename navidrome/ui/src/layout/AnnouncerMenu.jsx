@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react'
-import { useNotify } from 'react-admin'
+import { useNotify, usePermissions } from 'react-admin'
 import {
   makeStyles,
   IconButton,
@@ -13,6 +13,8 @@ import VolumeOffOutlinedIcon from '@material-ui/icons/VolumeOffOutlined'
 import FileCopyOutlinedIcon from '@material-ui/icons/FileCopyOutlined'
 import PlayArrowIcon from '@material-ui/icons/PlayArrow'
 import VolumeUpOutlinedIcon from '@material-ui/icons/VolumeUpOutlined'
+import ScheduleIcon from '@material-ui/icons/Schedule'
+import ScheduleDialog from './ScheduleDialog'
 import {
   isAnnouncerAudioUnlocked,
   unlockAnnouncerAudio,
@@ -245,8 +247,10 @@ const useStyles = makeStyles({
 const AnnouncerMenu = () => {
   const classes = useStyles()
   const notify = useNotify()
+  const { permissions } = usePermissions()
 
   const [anchorEl, setAnchorEl] = useState(null)
+  const [scheduleOpen, setScheduleOpen] = useState(false)
   const [enabled, setEnabled] = useState(
     () => localStorage.getItem(ANNOUNCER_ENABLED_KEY) !== 'false',
   )
@@ -455,6 +459,27 @@ const AnnouncerMenu = () => {
             </button>
           </form>
 
+          {permissions === 'admin' && (
+            <button
+              type="button"
+              className={classes.testBtn}
+              style={{
+                backgroundColor: STUDIO_TOKENS.surface,
+                color: STUDIO_TOKENS.onSurface,
+                border: `1px solid ${STUDIO_TOKENS.outline}`,
+              }}
+              onClick={() => {
+                setAnchorEl(null)
+                setScheduleOpen(true)
+              }}
+            >
+              <ScheduleIcon
+                style={{ fontSize: 16, color: STUDIO_TOKENS.primary }}
+              />
+              <span>Kelola Jadwal Pengumuman Berkala</span>
+            </button>
+          )}
+
           {history.length > 0 && (
             <div>
               <span className={classes.label}>Recent Announcements</span>
@@ -469,6 +494,11 @@ const AnnouncerMenu = () => {
           )}
         </div>
       </Popover>
+
+      <ScheduleDialog
+        open={scheduleOpen}
+        onClose={() => setScheduleOpen(false)}
+      />
     </>
   )
 }
