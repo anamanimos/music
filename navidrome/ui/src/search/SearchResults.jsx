@@ -28,9 +28,8 @@ import { findLocalSongMatch } from '../ysearch/localMatch'
 import subsonic from '../subsonic'
 import { playTracks, setTrack } from '../actions'
 import { formatDuration } from '../utils'
+import { isRemoteModeSelector } from '../connect/connectReducer'
 import { STUDIO_TOKENS } from '../themes/navidromeStudio'
-
-const CATEGORIES = ['All', 'YouTube', 'Songs', 'Albums', 'Artists', 'Playlists']
 
 const useStyles = makeStyles((theme) => ({
   root: {
@@ -38,6 +37,15 @@ const useStyles = makeStyles((theme) => ({
     flexDirection: 'column',
     gap: 24,
     paddingBottom: 32,
+    [theme.breakpoints.down('xs')]: {
+      gap: 14,
+      paddingBottom: 92,
+    },
+  },
+  rootWithPlayer: {
+    [theme.breakpoints.down('xs')]: {
+      paddingBottom: 156,
+    },
   },
   header: {
     display: 'flex',
@@ -59,8 +67,8 @@ const useStyles = makeStyles((theme) => ({
     color: STUDIO_TOKENS.onSurface,
     margin: 0,
     [theme.breakpoints.down('xs')]: {
-      fontSize: 24,
-      lineHeight: '32px',
+      fontSize: 22,
+      lineHeight: '28px',
     },
   },
   badge: {
@@ -71,6 +79,9 @@ const useStyles = makeStyles((theme) => ({
     backgroundColor: STUDIO_TOKENS.primaryMuted,
     padding: '3px 10px',
     borderRadius: 9999,
+    [theme.breakpoints.down('xs')]: {
+      display: 'none',
+    },
   },
   countBadge: {
     fontFamily: '"Spline Sans Mono", monospace',
@@ -87,6 +98,9 @@ const useStyles = makeStyles((theme) => ({
     fontSize: 14,
     color: STUDIO_TOKENS.onSurfaceVariant,
     margin: 0,
+    [theme.breakpoints.down('xs')]: {
+      display: 'none',
+    },
   },
   searchForm: {
     display: 'flex',
@@ -94,8 +108,26 @@ const useStyles = makeStyles((theme) => ({
     gap: 12,
     maxWidth: 720,
     [theme.breakpoints.down('xs')]: {
-      flexDirection: 'column',
-      alignItems: 'stretch',
+      position: 'fixed',
+      left: 0,
+      right: 0,
+      bottom: 0,
+      zIndex: 74,
+      maxWidth: 'none',
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      padding: '10px 12px calc(10px + env(safe-area-inset-bottom, 0px))',
+      backgroundColor: 'rgba(18, 18, 18, 0.96)',
+      backdropFilter: 'blur(14px)',
+      borderTop: `1px solid ${STUDIO_TOKENS.outline}`,
+      boxShadow: '0 -8px 24px rgba(0, 0, 0, 0.45)',
+    },
+  },
+  searchFormWithPlayer: {
+    [theme.breakpoints.down('xs')]: {
+      bottom: 'calc(68px + env(safe-area-inset-bottom, 0px))',
+      padding: '10px 12px',
     },
   },
   inputWrap: {
@@ -103,6 +135,7 @@ const useStyles = makeStyles((theme) => ({
     display: 'flex',
     alignItems: 'center',
     flex: 1,
+    minWidth: 0,
   },
   inputIcon: {
     position: 'absolute',
@@ -110,6 +143,10 @@ const useStyles = makeStyles((theme) => ({
     color: STUDIO_TOKENS.onSurfaceVariant,
     pointerEvents: 'none',
     fontSize: 20,
+    [theme.breakpoints.down('xs')]: {
+      left: 14,
+      fontSize: 18,
+    },
   },
   input: {
     width: '100%',
@@ -128,6 +165,11 @@ const useStyles = makeStyles((theme) => ({
     '&:focus': {
       borderColor: STUDIO_TOKENS.primary,
     },
+    [theme.breakpoints.down('xs')]: {
+      padding: '10px 14px 10px 38px',
+      fontSize: 16,
+      backgroundColor: STUDIO_TOKENS.surfaceContainerHigh,
+    },
   },
   searchBtn: {
     borderRadius: 9999,
@@ -139,6 +181,7 @@ const useStyles = makeStyles((theme) => ({
     fontWeight: 600,
     border: 'none',
     cursor: 'pointer',
+    flexShrink: 0,
     boxShadow: '0 8px 24px rgba(255, 102, 0, 0.25)',
     transition: 'background-color 120ms ease-out, transform 120ms ease-out',
     '&:hover': {
@@ -147,34 +190,10 @@ const useStyles = makeStyles((theme) => ({
     '&:active': {
       transform: 'scale(0.97)',
     },
-  },
-  chips: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 10,
-    flexWrap: 'wrap',
-  },
-  chip: {
-    borderRadius: 9999,
-    padding: '8px 16px',
-    fontFamily: '"Instrument Sans", sans-serif',
-    fontSize: 12,
-    fontWeight: 600,
-    cursor: 'pointer',
-    border: `1px solid ${STUDIO_TOKENS.outline}`,
-    backgroundColor: STUDIO_TOKENS.surfaceContainer,
-    color: STUDIO_TOKENS.onSurface,
-    transition: 'background-color 120ms ease-out, color 120ms ease-out',
-    '&:hover': {
-      backgroundColor: STUDIO_TOKENS.surfaceContainerHigh,
-    },
-  },
-  chipActive: {
-    backgroundColor: STUDIO_TOKENS.primary,
-    borderColor: STUDIO_TOKENS.primary,
-    color: STUDIO_TOKENS.onPrimary,
-    '&:hover': {
-      backgroundColor: STUDIO_TOKENS.primaryHover,
+    [theme.breakpoints.down('xs')]: {
+      padding: '10px 16px',
+      fontSize: 13,
+      boxShadow: 'none',
     },
   },
   splitRow: {
@@ -420,6 +439,14 @@ const useStyles = makeStyles((theme) => ({
     backgroundColor: STUDIO_TOKENS.surface,
     border: `1px solid ${STUDIO_TOKENS.outline}`,
     overflow: 'hidden',
+    [theme.breakpoints.down('xs')]: {
+      borderRadius: 0,
+      backgroundColor: 'transparent',
+      border: 'none',
+      overflow: 'visible',
+      marginLeft: -14,
+      marginRight: -14,
+    },
   },
   tableHeader: {
     display: 'grid',
@@ -438,9 +465,7 @@ const useStyles = makeStyles((theme) => ({
       gridTemplateColumns: 'minmax(0, 1fr) 110px 160px',
     },
     [theme.breakpoints.down('xs')]: {
-      gridTemplateColumns: 'minmax(0, 1fr)',
-      padding: '10px 12px',
-      gap: 8,
+      display: 'none',
     },
   },
   row: {
@@ -462,9 +487,17 @@ const useStyles = makeStyles((theme) => ({
     },
     [theme.breakpoints.down('xs')]: {
       gridTemplateColumns: 'minmax(0, 1fr)',
-      padding: '12px',
-      gap: 8,
+      padding: '10px 14px',
+      gap: 0,
+      borderBottom: '1px solid rgba(255, 255, 255, 0.06)',
       cursor: 'pointer',
+      WebkitTapHighlightColor: 'transparent',
+      '&:hover': {
+        backgroundColor: 'transparent',
+      },
+      '&:active': {
+        backgroundColor: 'rgba(255, 255, 255, 0.06)',
+      },
     },
   },
   hideSm: {
@@ -490,7 +523,8 @@ const useStyles = makeStyles((theme) => ({
     gap: 12,
     minWidth: 0,
     [theme.breakpoints.down('xs')]: {
-      alignItems: 'flex-start',
+      alignItems: 'center',
+      gap: 12,
     },
   },
   thumb: {
@@ -500,6 +534,11 @@ const useStyles = makeStyles((theme) => ({
     objectFit: 'cover',
     backgroundColor: STUDIO_TOKENS.surfaceContainer,
     flexShrink: 0,
+    [theme.breakpoints.down('xs')]: {
+      width: 56,
+      height: 56,
+      borderRadius: 8,
+    },
   },
   trackMeta: {
     minWidth: 0,
@@ -520,6 +559,7 @@ const useStyles = makeStyles((theme) => ({
       overflow: 'visible',
       textOverflow: 'unset',
       wordBreak: 'break-word',
+      fontSize: 14,
       lineHeight: '19px',
     },
   },
@@ -531,30 +571,63 @@ const useStyles = makeStyles((theme) => ({
     whiteSpace: 'nowrap',
     overflow: 'hidden',
     textOverflow: 'ellipsis',
+    [theme.breakpoints.down('xs')]: {
+      display: 'none',
+    },
   },
   mobileMetaRow: {
     display: 'none',
     [theme.breakpoints.down('xs')]: {
       display: 'flex',
       alignItems: 'center',
-      justifyContent: 'space-between',
-      gap: 8,
-      marginTop: 6,
+      flexWrap: 'wrap',
+      gap: 6,
+      marginTop: 4,
+      fontFamily: '"Instrument Sans", sans-serif',
+      fontSize: 12,
+      lineHeight: '16px',
+      color: STUDIO_TOKENS.onSurfaceVariant,
     },
   },
-  mobileMetaLeft: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 8,
-    flexWrap: 'wrap',
+  mobileChannelName: {
+    color: STUDIO_TOKENS.onSurfaceVariant,
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+    maxWidth: '58vw',
   },
-  mobileTapHint: {
+  mobileDot: {
+    color: 'rgba(163, 163, 163, 0.5)',
+  },
+  mobileInlineLocal: {
     display: 'inline-flex',
     alignItems: 'center',
-    gap: 2,
-    fontFamily: '"Instrument Sans", sans-serif',
+    gap: 3,
+    fontFamily: '"Spline Sans Mono", monospace',
     fontSize: 11,
-    color: STUDIO_TOKENS.onSurfaceVariant,
+    fontWeight: 600,
+    color: STUDIO_TOKENS.success,
+  },
+  mobileInlineQueued: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 3,
+    fontFamily: '"Spline Sans Mono", monospace',
+    fontSize: 11,
+    fontWeight: 600,
+    color: STUDIO_TOKENS.primary,
+  },
+  mobileMoreIcon: {
+    display: 'none',
+    [theme.breakpoints.down('xs')]: {
+      display: 'inline-flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      color: STUDIO_TOKENS.onSurfaceVariant,
+      flexShrink: 0,
+      width: 28,
+      height: 28,
+    },
   },
   durationCell: {
     fontFamily: '"Spline Sans Mono", monospace',
@@ -788,11 +861,15 @@ const SearchResults = () => {
   const currentTrackId = useSelector(
     (state) => state.player?.current?.trackId,
   )
+  const queueLength = useSelector((state) => state.player?.queue?.length || 0)
+  const isRemoteMode = useSelector((state) =>
+    isRemoteModeSelector(state.connect),
+  )
+  const hasBottomPlayer = queueLength > 0 || isRemoteMode
   const isMobileXs = useMediaQuery((theme) => theme.breakpoints.down('xs'))
 
   const urlQuery = new URLSearchParams(location.search).get('q') || ''
   const [inputValue, setInputValue] = useState(urlQuery)
-  const [category, setCategory] = useState('All')
 
   // Local library state
   const [songs, setSongs] = useState([])
@@ -1057,16 +1134,21 @@ const SearchResults = () => {
     albums.length > 0 ||
     artists.length > 0 ||
     playlists.length > 0
-  const showYouTubeSection =
-    (category === 'All' || category === 'YouTube') && Boolean(urlQuery.trim())
+  const showYouTubeSection = Boolean(urlQuery.trim())
 
   return (
-    <div className={classes.root}>
+    <div
+      className={`${classes.root} ${
+        hasBottomPlayer ? classes.rootWithPlayer : ''
+      }`}
+    >
       <RaTitle title={urlQuery ? `Search: ${urlQuery}` : 'Search'} />
 
       <div className={classes.header}>
         <div className={classes.titleRow}>
-          <h1 className={classes.pageHeading}>Search &amp; YouTube</h1>
+          <h1 className={classes.pageHeading}>
+            {isMobileXs ? 'Search' : 'Search & YouTube'}
+          </h1>
           <span className={classes.badge}>/search</span>
           {ytItems.length > 0 && (
             <span className={classes.countBadge}>{ytItems.length} videos</span>
@@ -1078,14 +1160,23 @@ const SearchResults = () => {
         </p>
       </div>
 
-      <form onSubmit={handleSubmit} className={classes.searchForm}>
+      <form
+        onSubmit={handleSubmit}
+        className={`${classes.searchForm} ${
+          hasBottomPlayer ? classes.searchFormWithPlayer : ''
+        }`}
+      >
         <div className={classes.inputWrap}>
           <SearchIcon className={classes.inputIcon} />
           <input
             type="search"
             value={inputValue}
             onChange={(e) => setInputValue(e.target.value)}
-            placeholder="Search songs, albums, artists, or YouTube..."
+            placeholder={
+              isMobileXs
+                ? 'Search YouTube or music...'
+                : 'Search songs, albums, artists, or YouTube...'
+            }
             aria-label="Search library and YouTube"
             className={classes.input}
           />
@@ -1094,21 +1185,6 @@ const SearchResults = () => {
           Search
         </button>
       </form>
-
-      <div className={classes.chips} role="tablist" aria-label="Search categories">
-        {CATEGORIES.map((cat) => (
-          <button
-            key={cat}
-            type="button"
-            className={`${classes.chip} ${
-              category === cat ? classes.chipActive : ''
-            }`}
-            onClick={() => setCategory(cat)}
-          >
-            {cat}
-          </button>
-        ))}
-      </div>
 
       {!urlQuery.trim() ? (
         <div className={classes.stateCard}>
@@ -1119,14 +1195,14 @@ const SearchResults = () => {
             Discover &amp; Queue Music from Library &amp; YouTube
           </span>
           <span>
-            Search any artist, song, or album above to play from your library or
-            add tracks from YouTube to the download queue.
+            Search any artist, song, or album {isMobileXs ? 'below' : 'above'} to
+            play from your library or add tracks from YouTube to the download
+            queue.
           </span>
         </div>
       ) : (
         <>
-          {category === 'All' &&
-            hasLocalAny &&
+          {hasLocalAny &&
             (topArtist || topAlbum || songs.length > 0) && (
               <section className={classes.splitRow}>
                 {(topArtist || topAlbum) && (
@@ -1225,43 +1301,7 @@ const SearchResults = () => {
               </section>
             )}
 
-          {category === 'Songs' && songs.length > 0 && (
-            <section className={classes.section}>
-              <h2 className={classes.heading}>Songs</h2>
-              <div className={classes.songList}>
-                {songs.map((song) => (
-                  <div
-                    key={song.id}
-                    className={classes.songRow}
-                    onClick={() => dispatch(setTrack(song))}
-                  >
-                    <img
-                      src={subsonic.getCoverArtUrl(song, 100)}
-                      alt={song.title}
-                      className={classes.songThumb}
-                    />
-                    <div className={classes.songInfo}>
-                      <p
-                        className={`${classes.songTitle} ${
-                          currentTrackId === song.id
-                            ? classes.songTitlePlaying
-                            : ''
-                        }`}
-                      >
-                        {song.title}
-                      </p>
-                      <p className={classes.songArtist}>{song.artist}</p>
-                    </div>
-                    <span className={classes.duration}>
-                      {formatDuration(song.duration)}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </section>
-          )}
-
-          {(category === 'All' || category === 'Albums') && albums.length > 0 && (
+          {albums.length > 0 && (
             <section className={classes.section}>
               <h2 className={classes.heading}>Albums</h2>
               <div className={classes.grid}>
@@ -1297,8 +1337,7 @@ const SearchResults = () => {
             </section>
           )}
 
-          {(category === 'All' || category === 'Artists') &&
-            artists.length > 0 && (
+          {artists.length > 0 && (
               <section className={classes.section}>
                 <h2 className={classes.heading}>Artists</h2>
                 <div className={classes.grid}>
@@ -1329,8 +1368,7 @@ const SearchResults = () => {
               </section>
             )}
 
-          {(category === 'All' || category === 'Playlists') &&
-            playlists.length > 0 && (
+          {playlists.length > 0 && (
               <section className={classes.section}>
                 <h2 className={classes.heading}>Playlists</h2>
                 <div className={classes.grid}>
@@ -1357,23 +1395,13 @@ const SearchResults = () => {
               </section>
             )}
 
-          {category !== 'All' &&
-            category !== 'YouTube' &&
-            ((category === 'Songs' && songs.length === 0) ||
-              (category === 'Albums' && albums.length === 0) ||
-              (category === 'Artists' && artists.length === 0) ||
-              (category === 'Playlists' && playlists.length === 0)) && (
-              <div className={classes.stateCard}>
-                <span>
-                  No local {category.toLowerCase()} matching &ldquo;{urlQuery}
-                  &rdquo;.
-                </span>
-              </div>
-            )}
-
           {showYouTubeSection && (
             <section className={classes.section}>
-              <div className={classes.sectionHeader}>
+              <div
+                className={`${classes.sectionHeader} ${
+                  !hasLocalAny ? classes.hideXs : ''
+                }`}
+              >
                 <h2 className={classes.heading}>YouTube Search</h2>
                 {ytItems.length > 0 && (
                   <span className={classes.countBadge}>
@@ -1485,36 +1513,49 @@ const SearchResults = () => {
                                 {item.channelTitle || 'YouTube'}
                               </p>
                               <div className={classes.mobileMetaRow}>
-                                <div className={classes.mobileMetaLeft}>
-                                  <span
-                                    className={`${classes.statusBadge} ${
-                                      isInLocal
-                                        ? classes.badgeInLocal
-                                        : isJobActive
-                                          ? classes.badgeQueued
-                                          : classes.badgeNotLocal
-                                    }`}
-                                  >
-                                    {isInLocal && (
-                                      <CheckCircleIcon style={{ fontSize: 11 }} />
-                                    )}
-                                    <span>{statusLabel}</span>
-                                  </span>
-                                  <span className={classes.durationCell}>
-                                    {item.isLive ? (
-                                      <span className={classes.liveTag}>
-                                        LIVE
-                                      </span>
-                                    ) : (
-                                      item.lengthText || ''
-                                    )}
-                                  </span>
-                                </div>
-                                <span className={classes.mobileTapHint}>
-                                  <MoreVertIcon style={{ fontSize: 16 }} />
+                                <span className={classes.mobileChannelName}>
+                                  {item.channelTitle || 'YouTube'}
                                 </span>
+                                {(item.isLive || item.lengthText) && (
+                                  <>
+                                    <span className={classes.mobileDot}>•</span>
+                                    <span className={classes.durationCell}>
+                                      {item.isLive ? (
+                                        <span className={classes.liveTag}>
+                                          LIVE
+                                        </span>
+                                      ) : (
+                                        item.lengthText
+                                      )}
+                                    </span>
+                                  </>
+                                )}
+                                {isInLocal && (
+                                  <>
+                                    <span className={classes.mobileDot}>•</span>
+                                    <span className={classes.mobileInlineLocal}>
+                                      <CheckCircleIcon
+                                        style={{ fontSize: 12 }}
+                                      />
+                                      <span>In Local</span>
+                                    </span>
+                                  </>
+                                )}
+                                {!isInLocal && isJobActive && (
+                                  <>
+                                    <span className={classes.mobileDot}>•</span>
+                                    <span
+                                      className={classes.mobileInlineQueued}
+                                    >
+                                      {statusLabel}
+                                    </span>
+                                  </>
+                                )}
                               </div>
                             </div>
+                            <span className={classes.mobileMoreIcon}>
+                              <MoreVertIcon style={{ fontSize: 20 }} />
+                            </span>
                           </div>
 
                           <div
