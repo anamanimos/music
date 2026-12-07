@@ -13,10 +13,6 @@ import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
-import android.media.AudioAttributes
-import android.media.AudioFormat
-import android.media.AudioManager
-import android.media.AudioTrack
 import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Binder
@@ -74,24 +70,17 @@ class PlaybackService : Service() {
     private lateinit var notificationManager: NotificationManager
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
-    private var keepAliveTrack: AudioTrack? = null
-    private var keepAliveActive = false
-
-    private val stopKeepAliveRunnable = Runnable {
-        stopSilentKeepaliveImmediate()
-    }
 
     private val webViewKeepAliveRunnable = object : Runnable {
         override fun run() {
-            if (!currentPlaying && !keepAliveActive) return
+            if (!currentPlaying) return
             try {
                 webView?.resumeTimers()
-                webView?.onResume()
                 acquireWakeLocks()
                 syncMediaSessionMetadataAndState()
             } catch (_: Throwable) {
             }
-            mainHandler.postDelayed(this, 20_000L)
+            mainHandler.postDelayed(this, 15_000L)
         }
     }
 
@@ -137,7 +126,6 @@ class PlaybackService : Service() {
             ACTION_STOP -> {
                 dispatchWebAction("pause", null)
                 currentPlaying = false
-                stopSilentKeepaliveImmediate()
                 releaseWakeLocks()
                 ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
                 stopSelf()
@@ -164,7 +152,6 @@ class PlaybackService : Service() {
 
     override fun onDestroy() {
         mainHandler.removeCallbacksAndMessages(null)
-        stopSilentKeepaliveImmediate()
         artExecutor.shutdownNow()
         releaseWakeLocks()
         try {
@@ -324,64 +311,6 @@ class PlaybackService : Service() {
         }
     }
 
-    private fun startSilentKeepalive() {
-        mainHandler.removeCallbacks(stopKeepAliveRunnable)
-        if (keepAliveActive && keepAliveTrack != null) return
-        try {
-            val sampleRate = 8000
-            val minBuf = AudioTrack.getMinBufferSize(
-                sampleRate,
-                AudioFormat.CHANNEL_OUT_MONO,
-                AudioFormat.ENCODING_PCM_16BIT
-            ).coerceAtLeast(sampleRate * 2)
-            val bufBytes = if (minBuf % 2 == 0) minBuf else minBuf + 1
-            val frames = bufBytes / 2
-            val silence = ShortArray(frames)
-            val attrs = AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_MEDIA)
-                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                .build()
-            val format = AudioFormat.Builder()
-                .setSampleRate(sampleRate)
-                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                .build()
-            val track = AudioTrack(
-                attrs,
-                format,
-                bufBytes,
-                AudioTrack.MODE_STATIC,
-                AudioManager.AUDIO_SESSION_ID_GENERATE
-            )
-            track.write(silence, 0, silence.size)
-            track.setLoopPoints(0, frames, -1)
-            track.setVolume(0f)
-            track.play()
-            keepAliveTrack = track
-            keepAliveActive = true
-        } catch (_: Throwable) {
-            keepAliveTrack = null
-            keepAliveActive = false
-        }
-    }
-
-    private fun scheduleStopSilentKeepalive() {
-        mainHandler.removeCallbacks(stopKeepAliveRunnable)
-        mainHandler.postDelayed(stopKeepAliveRunnable, 4500L)
-    }
-
-    private fun stopSilentKeepaliveImmediate() {
-        mainHandler.removeCallbacks(stopKeepAliveRunnable)
-        keepAliveActive = false
-        try {
-            keepAliveTrack?.pause()
-            keepAliveTrack?.flush()
-            keepAliveTrack?.release()
-        } catch (_: Throwable) {
-        }
-        keepAliveTrack = null
-    }
-
     private fun initMediaSession() {
         val pendingActivity = PendingIntent.getActivity(
             this,
@@ -434,7 +363,6 @@ class PlaybackService : Service() {
     private fun dispatchWebAction(action: String, value: Double?) {
         mainHandler.post {
             val wv = webView ?: return@post
-            wv.onResume()
             wv.resumeTimers()
             val arg = value?.toString() ?: "null"
             val js = "window.__sevencolsNativeAction && window.__sevencolsNativeAction('$action', $arg);"
@@ -514,11 +442,10 @@ class PlaybackService : Service() {
 
                     acquireWakeLocks()
                     if (playing) {
-                        startSilentKeepalive()
                         mainHandler.removeCallbacks(webViewKeepAliveRunnable)
-                        mainHandler.postDelayed(webViewKeepAliveRunnable, 20_000L)
+                        mainHandler.postDelayed(webViewKeepAliveRunnable, 15_000L)
                     } else {
-                        scheduleStopSilentKeepalive()
+                        mainHandler.removeCallbacks(webViewKeepAliveRunnable)
                     }
 
                     if (coverUrl.isNotBlank() && coverUrl != currentCoverUrl) {
@@ -538,11 +465,7 @@ class PlaybackService : Service() {
 
                     syncMediaSessionMetadataAndState()
                     val notif = buildNotification()
-                    if (playing) {
-                        startForegroundSafely(notif)
-                    } else {
-                        notificationManager.notify(NOTIF_ID, notif)
-                    }
+                    notificationManager.notify(NOTIF_ID, notif)
                 } catch (_: Throwable) {
                 }
             }
@@ -712,9 +635,8 @@ class PlaybackService : Service() {
             .setColor(currentAccentColor)
             .setColorized(true)
             .setContentIntent(openIntent)
-            .setOngoing(currentPlaying || keepAliveActive)
+            .setOngoing(currentPlaying)
             .setOnlyAlertOnce(true)
-            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .addAction(R.drawable.ic_media_prev, "Previous", prevPending)
             .addAction(R.drawable.ic_media_rew10, "Rewind 10s", rewPending)

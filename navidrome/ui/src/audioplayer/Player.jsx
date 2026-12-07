@@ -246,7 +246,7 @@ const Player = () => {
       playMode: playerState.mode,
       mode: 'full',
       responsive: false,
-      loadAudioErrorPlayNext: true,
+      loadAudioErrorPlayNext: false,
       clearPriorAudioLists: false,
       showDestroy: true,
       showDownload: false,
@@ -336,7 +336,9 @@ const Player = () => {
         .filter((item) => !item.isRadio && item.trackId)
         .map((item) => item.trackId)
       if (upcoming.length > 0) {
-        decisionService.prefetchDecisions(upcoming)
+        Promise.resolve(decisionService.prefetchDecisions(upcoming)).catch(
+          () => {},
+        )
       }
 
       dispatch(currentPlaying(info))
