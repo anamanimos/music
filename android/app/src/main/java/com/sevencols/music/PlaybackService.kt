@@ -196,7 +196,7 @@ class PlaybackService : Service() {
                 cacheMode = WebSettings.LOAD_DEFAULT
                 if (!userAgentString.contains("SevencolsMusicAPK")) {
                     val info = getHardwareDeviceInfo()
-                    userAgentString = "$userAgentString SevencolsMusicAPK/1.0 (${info.platform}; ${info.displayModel})"
+                    userAgentString = "$userAgentString SevencolsMusicAPK/${BuildConfig.VERSION_NAME} (${info.platform}; ${info.displayModel})"
                 }
             }
 
@@ -417,6 +417,7 @@ class PlaybackService : Service() {
                 put("displayModel", info.displayModel)
                 put("platform", info.platform)
                 put("clientType", "apk")
+                put("appVersion", BuildConfig.VERSION_NAME)
                 put("nativeDeviceId", info.nativeDeviceId)
                 put("isMobile", true)
             }.toString()

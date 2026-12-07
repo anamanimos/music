@@ -11,8 +11,8 @@ android {
         applicationId = "com.sevencols.music"
         minSdk = 24
         targetSdk = 34
-        versionCode = 3
-        versionName = "1.1.1"
+        versionCode = 4
+        versionName = "1.1.2"
     }
 
     signingConfigs {
@@ -22,6 +22,10 @@ android {
             keyAlias = "sevencols"
             keyPassword = "sevencols_music_keystore"
         }
+    }
+
+    buildFeatures {
+        buildConfig = true
     }
 
     buildTypes {
