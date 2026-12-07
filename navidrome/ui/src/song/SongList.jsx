@@ -26,14 +26,13 @@ import {
   useResourceRefresh,
   ArtistLinkField,
   PathField,
-  defaultRowsPerPageOptions,
-  getStoredPerPage,
 } from '../common'
 import { useDispatch } from 'react-redux'
 import { makeStyles } from '@material-ui/core/styles'
 import FavoriteBorderIcon from '@material-ui/icons/FavoriteBorder'
 import { setTrack } from '../actions'
 import { SongListActions } from './SongListActions'
+import { InfiniteSongView } from './InfiniteSongView'
 import { AlbumLinkField } from './AlbumLinkField'
 import { SongBulkActions, QualityInfo, useSelectedFields } from '../common'
 import config from '../config'
@@ -360,42 +359,41 @@ const SongList = (props) => {
         bulkActionButtons={isXsmall ? false : <SongBulkActions />}
         actions={<SongListActions />}
         filters={<SongFilter />}
-        perPage={getStoredPerPage(
-          'song',
-          defaultRowsPerPageOptions,
-          isXsmall ? 50 : 15,
-        )}
+        perPage={40}
+        pagination={false}
       >
-        {isXsmall ? (
-          <SongSimpleList />
-        ) : (
-          <SongDatagrid
-            rowClick={handleRowClick}
-            contextAlwaysVisible={!isDesktop}
-            classes={{ row: classes.row }}
-          >
-            <SongTitleField
-              source="title"
-              showTrackNumbers={false}
-              showCoverArt
-            />
-            {columns}
-            <SongContextMenu
-              source={'starred_at'}
-              sortByOrder={'DESC'}
-              sortable={config.enableFavourites}
-              className={classes.contextMenu}
-              label={
-                config.enableFavourites && (
-                  <FavoriteBorderIcon
-                    fontSize={'small'}
-                    className={classes.contextHeader}
-                  />
-                )
-              }
-            />
-          </SongDatagrid>
-        )}
+        <InfiniteSongView>
+          {isXsmall ? (
+            <SongSimpleList />
+          ) : (
+            <SongDatagrid
+              rowClick={handleRowClick}
+              contextAlwaysVisible={!isDesktop}
+              classes={{ row: classes.row }}
+            >
+              <SongTitleField
+                source="title"
+                showTrackNumbers={false}
+                showCoverArt
+              />
+              {columns}
+              <SongContextMenu
+                source={'starred_at'}
+                sortByOrder={'DESC'}
+                sortable={config.enableFavourites}
+                className={classes.contextMenu}
+                label={
+                  config.enableFavourites && (
+                    <FavoriteBorderIcon
+                      fontSize={'small'}
+                      className={classes.contextHeader}
+                    />
+                  )
+                }
+              />
+            </SongDatagrid>
+          )}
+        </InfiniteSongView>
       </List>
       <ExpandInfoDialog content={<SongInfo />} />
     </>
