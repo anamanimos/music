@@ -104,6 +104,16 @@ class MainActivity : AppCompatActivity() {
         requestRuntimePermissionsIfNeeded()
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && isXiaomiDevice()) {
+            val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+            if (pm.isIgnoringBatteryOptimizations(packageName)) {
+                promptMiuiBatteryGuideIfNeeded()
+            }
+        }
+    }
+
     private fun attachSharedWebView(svc: PlaybackService) {
         val wv = svc.getOrCreateWebView(this)
         if (wv.parent !== rootContainer) {
@@ -134,31 +144,100 @@ class MainActivity : AppCompatActivity() {
         promptBatteryOptimizationIfNeeded()
     }
 
+    private fun isXiaomiDevice(): Boolean {
+        val manuf = (Build.MANUFACTURER ?: "").lowercase()
+        val brand = (Build.BRAND ?: "").lowercase()
+        return manuf.contains("xiaomi") ||
+            manuf.contains("redmi") ||
+            manuf.contains("poco") ||
+            brand.contains("xiaomi") ||
+            brand.contains("redmi") ||
+            brand.contains("poco")
+    }
+
+    private fun openMiuiBatterySettings() {
+        val candidates = listOf(
+            Intent().apply {
+                setClassName(
+                    "com.miui.powerkeeper",
+                    "com.miui.powerkeeper.ui.HiddenAppsConfigActivity"
+                )
+                putExtra("package_name", packageName)
+                putExtra("package_label", "Sevencols Music")
+            },
+            Intent().apply {
+                setClassName(
+                    "com.miui.securitycenter",
+                    "com.miui.permcenter.autostart.AutoStartManagementActivity"
+                )
+            },
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = Uri.parse("package:$packageName")
+            }
+        )
+        for (intent in candidates) {
+            try {
+                startActivity(intent)
+                return
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
     @SuppressLint("BatteryLife")
     private fun promptBatteryOptimizationIfNeeded() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
-        if (pm.isIgnoringBatteryOptimizations(packageName)) return
-
         val prefs = getSharedPreferences("sevencols_prefs", Context.MODE_PRIVATE)
-        if (prefs.getBoolean("battery_prompt_shown", false)) return
-        prefs.edit().putBoolean("battery_prompt_shown", true).apply()
+
+        if (!pm.isIgnoringBatteryOptimizations(packageName) &&
+            !prefs.getBoolean("battery_prompt_shown", false)
+        ) {
+            prefs.edit().putBoolean("battery_prompt_shown", true).apply()
+            AlertDialog.Builder(this)
+                .setTitle("Putar Musik Tanpa Henti")
+                .setMessage(
+                    "Izinkan Sevencols Music berjalan tanpa batasan baterai agar musik & pengumuman suara tidak berhenti saat layar mati."
+                )
+                .setPositiveButton("Izinkan") { _, _ ->
+                    try {
+                        val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                            data = Uri.parse("package:$packageName")
+                        }
+                        startActivity(intent)
+                    } catch (_: Throwable) {
+                    }
+                }
+                .setNegativeButton("Nanti") { _, _ ->
+                    if (isXiaomiDevice()) {
+                        promptMiuiBatteryGuideIfNeeded()
+                    }
+                }
+                .show()
+            return
+        }
+
+        if (isXiaomiDevice()) {
+            promptMiuiBatteryGuideIfNeeded()
+        }
+    }
+
+    private fun promptMiuiBatteryGuideIfNeeded() {
+        val prefs = getSharedPreferences("sevencols_prefs", Context.MODE_PRIVATE)
+        if (prefs.getBoolean("miui_battery_guide_v2", false)) return
+        prefs.edit().putBoolean("miui_battery_guide_v2", true).apply()
 
         AlertDialog.Builder(this)
-            .setTitle("Putar Musik Tanpa Henti")
+            .setTitle("Pengaturan Baterai HP Xiaomi / Redmi")
             .setMessage(
-                "Izinkan Sevencols Music berjalan tanpa batasan baterai agar musik & pengumuman suara tidak berhenti saat layar mati."
+                "Agar lagu tidak berhenti setelah ~2 lagu saat layar mati di MIUI:\n\n" +
+                    "1. Pilih 'Penghemat baterai' → 'Tidak ada pembatasan'\n" +
+                    "2. Aktifkan 'Mulai otomatis' (Autostart) jika tersedia"
             )
-            .setPositiveButton("Izinkan") { _, _ ->
-                try {
-                    val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
-                        data = Uri.parse("package:$packageName")
-                    }
-                    startActivity(intent)
-                } catch (_: Throwable) {
-                }
+            .setPositiveButton("Buka Pengaturan") { _, _ ->
+                openMiuiBatterySettings()
             }
-            .setNegativeButton("Nanti", null)
+            .setNegativeButton("Sudah Diatur", null)
             .show()
     }
 

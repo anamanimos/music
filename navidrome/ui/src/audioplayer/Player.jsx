@@ -182,6 +182,17 @@ const Player = () => {
       source.connect(gain)
       gain.connect(ctx.destination)
 
+      ctx.onstatechange = () => {
+        if (
+          ctx.state !== 'running' &&
+          audioInstance &&
+          !audioInstance.paused &&
+          !audioInstance.ended
+        ) {
+          ctx.resume().catch(() => {})
+        }
+      }
+
       setContext(ctx)
       setGainNode(gain)
     }
@@ -235,7 +246,7 @@ const Player = () => {
       playMode: playerState.mode,
       mode: 'full',
       responsive: false,
-      loadAudioErrorPlayNext: false,
+      loadAudioErrorPlayNext: true,
       clearPriorAudioLists: false,
       showDestroy: true,
       showDownload: false,
@@ -314,7 +325,18 @@ const Player = () => {
   const onAudioPlay = useCallback(
     (info) => {
       if (context && context.state !== 'running') {
-        context.resume()
+        context.resume().catch(() => {})
+      }
+
+      // Pre-warm next tracks decisions before current song ends in background
+      const st = playerStateRef.current || {}
+      const idx = st.playIndex ?? st.savedPlayIndex ?? 0
+      const upcoming = (st.queue || [])
+        .slice(idx + 1, idx + 5)
+        .filter((item) => !item.isRadio && item.trackId)
+        .map((item) => item.trackId)
+      if (upcoming.length > 0) {
+        decisionService.prefetchDecisions(upcoming)
       }
 
       dispatch(currentPlaying(info))
