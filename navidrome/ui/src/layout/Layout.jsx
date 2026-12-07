@@ -13,6 +13,7 @@ import AppBar from './AppBar'
 import Notification from './Notification'
 import NowPlayingQueuePanel from './NowPlayingQueuePanel'
 import MobileBottomNav from './MobileBottomNav'
+import NowPlayingDetail from '../audioplayer/NowPlayingDetail'
 import useCurrentTheme from '../themes/useCurrentTheme'
 import { useSearchRefocus } from '../common'
 import { isRemoteModeSelector } from '../connect/connectReducer'
@@ -146,6 +147,7 @@ const StudioShell = ({ children }) => {
         )}
       </div>
       <MobileBottomNav />
+      <NowPlayingDetail />
       <Notification />
     </HotKeys>
   )

@@ -17,6 +17,7 @@ import useCurrentTheme from '../themes/useCurrentTheme'
 import config from '../config'
 import useStyle from './styles'
 import AudioTitle from './AudioTitle'
+import { openNowPlayingDetail } from './NowPlayingDetail'
 import {
   addTracks,
   clearQueue,
@@ -447,8 +448,8 @@ const Player = () => {
   )
 
   const onCoverClick = useCallback((mode, audioLists, audioInfo) => {
-    if (mode === 'full' && audioInfo?.song?.albumId) {
-      window.location.href = `#/album/${audioInfo.song.albumId}/show`
+    if (audioInfo?.song || audioInfo?.trackId || audioInfo?.isRadio) {
+      openNowPlayingDetail()
     }
   }, [])
 

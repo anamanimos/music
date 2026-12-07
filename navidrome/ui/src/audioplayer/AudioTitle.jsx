@@ -5,6 +5,7 @@ import clsx from 'clsx'
 import { QualityInfo } from '../common'
 import { decisionService } from '../transcode'
 import useStyle from './styles'
+import { openNowPlayingDetail } from './NowPlayingDetail'
 import { useDrag } from 'react-dnd'
 import { DraggableTypes } from '../consts'
 
@@ -58,6 +59,15 @@ const AudioTitle = React.memo(({ audioInfo, gainInfo, isMobile }) => {
       to={linkTo}
       className={className}
       ref={dragSongRef}
+      onClick={
+        !isDesktop
+          ? (e) => {
+              e.preventDefault()
+              e.stopPropagation()
+              openNowPlayingDetail()
+            }
+          : undefined
+      }
       style={
         !isDesktop
           ? {

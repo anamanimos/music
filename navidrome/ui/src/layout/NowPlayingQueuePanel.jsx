@@ -10,6 +10,7 @@ import { isRemoteModeSelector } from '../connect/connectReducer'
 import subsonic from '../subsonic'
 import { formatDuration } from '../utils'
 import { STUDIO_TOKENS } from '../themes/navidromeStudio'
+import { openNowPlayingDetail } from '../audioplayer/NowPlayingDetail'
 
 const useStyles = makeStyles({
   panel: {
@@ -319,7 +320,12 @@ const NowPlayingQueuePanel = ({ onClose }) => {
       <div className={classes.body}>
         {currentSong ? (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <div className={classes.coverBox}>
+            <div
+              className={classes.coverBox}
+              style={{ cursor: 'pointer' }}
+              onClick={openNowPlayingDetail}
+              title="Open full-screen Now Playing"
+            >
               {currentCover ? (
                 <img
                   src={currentCover}

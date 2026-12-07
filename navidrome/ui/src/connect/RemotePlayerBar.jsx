@@ -14,6 +14,7 @@ import ShuffleIcon from '@material-ui/icons/Shuffle'
 import MusicNoteIcon from '@material-ui/icons/MusicNote'
 import connectClient from './connectClient'
 import DeviceConnectMenu from './DeviceConnectMenu'
+import { openNowPlayingDetail } from '../audioplayer/NowPlayingDetail'
 import subsonic from '../subsonic'
 import { formatDuration } from '../utils'
 import { STUDIO_TOKENS } from '../themes/navidromeStudio'
@@ -338,7 +339,13 @@ const RemotePlayerBar = () => {
       </div>
 
       <div className={classes.inner}>
-        <div className={classes.leftTrack}>
+        <div
+          className={classes.leftTrack}
+          style={{ cursor: currentItem?.name ? 'pointer' : 'default' }}
+          onClick={() => {
+            if (currentItem?.name) openNowPlayingDetail()
+          }}
+        >
           <div className={classes.cover}>
             {coverUrl ? (
               <img
@@ -351,7 +358,17 @@ const RemotePlayerBar = () => {
             )}
           </div>
           <div className={classes.meta}>
-            <Link to={albumLink} className={classes.titleLink}>
+            <Link
+              to={albumLink}
+              className={classes.titleLink}
+              onClick={(e) => {
+                if (window.innerWidth < 810) {
+                  e.preventDefault()
+                } else {
+                  e.stopPropagation()
+                }
+              }}
+            >
               {currentItem?.name || 'Remote Speaker Ready'}
             </Link>
             <div className={classes.subRow}>
