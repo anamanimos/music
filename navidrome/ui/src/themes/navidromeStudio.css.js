@@ -98,6 +98,10 @@ const stylesheet = `
   color: #FF6600 !important;
 }
 
+.react-jinke-music-player-main .music-player-panel .panel-content .player-content .audio-lists-btn {
+  display: none !important;
+}
+
 .react-jinke-music-player-main .audio-lists-panel {
   background-color: #121212 !important;
   border: 1px solid #2A2A2A !important;

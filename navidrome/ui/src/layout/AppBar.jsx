@@ -34,7 +34,6 @@ import {
   MdDevices,
   MdSettings,
 } from 'react-icons/md'
-import ActivityPanel from './ActivityPanel'
 import NowPlayingPanel from './NowPlayingPanel'
 import DownloadQueueMenu from '../ysearch/DownloadQueueMenu'
 import AnnouncerMenu from './AnnouncerMenu'
@@ -359,11 +358,6 @@ const AppBar = ({ onToggleMobileMenu, showQueuePanel, onToggleQueuePanel }) => {
         {config.devActivityPanel &&
           permissions === 'admin' &&
           config.enableNowPlaying && <NowPlayingPanel />}
-        {config.devActivityPanel && permissions === 'admin' && (
-          <span className={classes.hideXs}>
-            <ActivityPanel />
-          </span>
-        )}
 
         <IconButton
           size="small"

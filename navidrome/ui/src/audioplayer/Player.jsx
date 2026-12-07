@@ -230,7 +230,7 @@ const Player = () => {
       clearPriorAudioLists: false,
       showDestroy: true,
       showDownload: false,
-      showLyric: isDesktop,
+      showLyric: false,
       showReload: false,
       toggleMode: false,
       glassBg: false,
