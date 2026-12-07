@@ -41,21 +41,53 @@ import ExpandInfoDialog from '../dialogs/ExpandInfoDialog'
 
 const useStyles = makeStyles((theme) => ({
   listRoot: {
+    width: '100%',
+    maxWidth: '100%',
+    minWidth: 0,
     background:
       'radial-gradient(ellipse 75% 240px at 18% 0%, rgba(255, 102, 0, 0.12), transparent 68%), radial-gradient(ellipse 55% 220px at 85% 5%, rgba(250, 204, 21, 0.05), transparent 68%)',
     borderRadius: 20,
-    '& .RaFilter-form .MuiOutlinedInput-root': {
+    '& .RaList-main': {
+      minWidth: 0,
+      width: '100%',
+      maxWidth: '100%',
+    },
+    '& .MuiOutlinedInput-root': {
       borderRadius: 9999,
       backgroundColor: 'rgba(26, 26, 30, 0.65)',
       backdropFilter: 'blur(12px)',
       WebkitBackdropFilter: 'blur(12px)',
       boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.07)',
     },
-    '& .RaFilter-form .MuiOutlinedInput-notchedOutline': {
+    '& .MuiOutlinedInput-notchedOutline': {
       borderColor: 'rgba(255, 255, 255, 0.1)',
+    },
+    [theme.breakpoints.down('xs')]: {
+      '& .RaList-actions': {
+        alignItems: 'center',
+        flexWrap: 'nowrap',
+        gap: 8,
+        paddingBottom: 6,
+      },
+      '& .MuiToolbar-root': {
+        minHeight: 48,
+        paddingLeft: 0,
+        paddingRight: 0,
+      },
+      '& form': {
+        flex: '1 1 0%',
+        minWidth: 0,
+      },
+      '& form .MuiFormControl-root': {
+        width: '100%',
+      },
     },
   },
   glassCard: {
+    minWidth: 0,
+    width: '100%',
+    maxWidth: '100%',
+    boxSizing: 'border-box',
     background:
       'linear-gradient(165deg, rgba(28, 28, 32, 0.72) 0%, rgba(15, 15, 18, 0.85) 100%) !important',
     backdropFilter: 'blur(22px) saturate(145%)',
@@ -68,6 +100,7 @@ const useStyles = makeStyles((theme) => ({
     '& .MuiTablePagination-toolbar': {
       borderTop: '1px solid rgba(255, 255, 255, 0.06)',
       backgroundColor: 'rgba(255, 255, 255, 0.025)',
+      flexWrap: 'wrap',
     },
     [theme.breakpoints.down('xs')]: {
       background: 'transparent !important',
@@ -77,6 +110,14 @@ const useStyles = makeStyles((theme) => ({
       boxShadow: 'none',
       borderRadius: 14,
       overflow: 'visible',
+      '& .MuiTablePagination-toolbar': {
+        marginTop: 10,
+        borderRadius: 12,
+        border: '1px solid rgba(255, 255, 255, 0.08)',
+        backgroundColor: 'rgba(20, 20, 24, 0.72)',
+        paddingLeft: 8,
+        paddingRight: 8,
+      },
     },
   },
   glassActions: {
