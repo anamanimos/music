@@ -539,6 +539,76 @@ const Player = () => {
     }
   }, [audioInstance])
 
+  // Keep Android/iOS lockscreen MediaSession playbackState & positionState accurate
+  useEffect(() => {
+    if (!audioInstance || typeof navigator === 'undefined' || !('mediaSession' in navigator)) {
+      return undefined
+    }
+    const syncMediaSession = () => {
+      if (isRemoteModeRef.current || playerStateRef.current?.current?.isRadio) {
+        return
+      }
+      const rawDuration = audioInstance.duration
+      const fallbackDuration = Number(playerStateRef.current?.current?.duration || 0)
+      const duration =
+        Number.isFinite(rawDuration) && rawDuration > 0
+          ? rawDuration
+          : fallbackDuration
+      try {
+        navigator.mediaSession.playbackState = audioInstance.paused
+          ? 'paused'
+          : 'playing'
+      } catch {
+        // Ignore browsers without writable playbackState
+      }
+      if (
+        typeof navigator.mediaSession.setPositionState === 'function' &&
+        Number.isFinite(duration) &&
+        duration > 0
+      ) {
+        const position = Math.min(
+          duration,
+          Math.max(0, Number(audioInstance.currentTime || 0)),
+        )
+        try {
+          navigator.mediaSession.setPositionState({
+            duration,
+            playbackRate: audioInstance.playbackRate || 1,
+            position,
+          })
+        } catch {
+          // Ignore invalid MediaSession position state
+        }
+      }
+    }
+
+    const events = [
+      'play',
+      'pause',
+      'playing',
+      'seeked',
+      'durationchange',
+      'loadedmetadata',
+      'ratechange',
+    ]
+    events.forEach((evt) => audioInstance.addEventListener(evt, syncMediaSession))
+    document.addEventListener('visibilitychange', syncMediaSession)
+    const syncTimer = setInterval(() => {
+      if (!audioInstance.paused) {
+        syncMediaSession()
+      }
+    }, 5000)
+    syncMediaSession()
+
+    return () => {
+      events.forEach((evt) =>
+        audioInstance.removeEventListener(evt, syncMediaSession),
+      )
+      document.removeEventListener('visibilitychange', syncMediaSession)
+      clearInterval(syncTimer)
+    }
+  }, [audioInstance, playerState.current?.id, playerState.current?.trackId])
+
   // Spotify Connect: register when authenticated & pause local audio if switched to remote
   useEffect(() => {
     if (!authenticated) return
