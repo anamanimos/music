@@ -2,7 +2,7 @@ import React, { useEffect, useState, useCallback } from 'react'
 import { Link, useHistory } from 'react-router-dom'
 import { useDispatch } from 'react-redux'
 import { useDataProvider, usePermissions, Title as RaTitle } from 'react-admin'
-import { makeStyles, Button } from '@material-ui/core'
+import { makeStyles, Button, useMediaQuery } from '@material-ui/core'
 import PlayArrowIcon from '@material-ui/icons/PlayArrow'
 import MusicNoteIcon from '@material-ui/icons/MusicNote'
 import LibraryMusicIcon from '@material-ui/icons/LibraryMusic'
@@ -174,6 +174,39 @@ const useStyles = makeStyles((theme) => ({
       gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
       gap: 12,
     },
+    [theme.breakpoints.down('xs')]: {
+      display: 'flex',
+      flexWrap: 'nowrap',
+      overflowX: 'auto',
+      gap: 10,
+      marginLeft: -14,
+      marginRight: -14,
+      paddingLeft: 14,
+      paddingRight: 14,
+      paddingBottom: 4,
+      scrollSnapType: 'x mandatory',
+      scrollPaddingLeft: 14,
+      WebkitOverflowScrolling: 'touch',
+      scrollbarWidth: 'none',
+      '&::-webkit-scrollbar': {
+        display: 'none',
+      },
+      '& > $mediaCard': {
+        flex: '0 0 calc((100% - 20px) / 3)',
+        maxWidth: 'calc((100% - 20px) / 3)',
+        boxSizing: 'border-box',
+        scrollSnapAlign: 'start',
+      },
+    },
+  },
+  artistGrid: {
+    [theme.breakpoints.down('xs')]: {
+      gap: 8,
+      '& > $mediaCard': {
+        flex: '0 0 calc((100% - 24px) / 4)',
+        maxWidth: 'calc((100% - 24px) / 4)',
+      },
+    },
   },
   mediaCard: {
     borderRadius: 12,
@@ -192,12 +225,17 @@ const useStyles = makeStyles((theme) => ({
       transform: 'translateY(0)',
     },
     [theme.breakpoints.down('xs')]: {
-      padding: 12,
+      padding: 8,
+      borderRadius: 10,
     },
   },
   artistCard: {
     alignItems: 'center',
     textAlign: 'center',
+    [theme.breakpoints.down('xs')]: {
+      backgroundColor: 'transparent',
+      padding: '4px 2px',
+    },
   },
   coverWrap: {
     position: 'relative',
@@ -210,6 +248,9 @@ const useStyles = makeStyles((theme) => ({
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
+    [theme.breakpoints.down('xs')]: {
+      marginBottom: 8,
+    },
   },
   artistCoverWrap: {
     borderRadius: 9999,
@@ -223,6 +264,23 @@ const useStyles = makeStyles((theme) => ({
   fallbackIcon: {
     fontSize: 44,
     color: STUDIO_TOKENS.outlineVariant,
+  },
+  artistMobileSub: {
+    [theme.breakpoints.down('xs')]: {
+      display: 'none',
+    },
+  },
+  cardTitleCompact: {
+    [theme.breakpoints.down('xs')]: {
+      fontSize: 12,
+      lineHeight: '16px',
+    },
+  },
+  cardSubCompact: {
+    [theme.breakpoints.down('xs')]: {
+      fontSize: 11,
+      lineHeight: '14px',
+    },
   },
   floatingPlayBtn: {
     position: 'absolute',
@@ -256,6 +314,26 @@ const useStyles = makeStyles((theme) => ({
       transform: 'translateY(0)',
       width: 36,
       height: 36,
+    },
+    [theme.breakpoints.down('xs')]: {
+      bottom: 5,
+      right: 5,
+      width: 28,
+      height: 28,
+      '& svg': {
+        fontSize: 16,
+      },
+    },
+  },
+  artistFloatingPlayBtn: {
+    [theme.breakpoints.down('xs')]: {
+      bottom: 2,
+      right: 2,
+      width: 24,
+      height: 24,
+      '& svg': {
+        fontSize: 14,
+      },
     },
   },
   emptyCard: {
@@ -314,6 +392,7 @@ const mapSongsPayload = (items) => {
 
 const Home = () => {
   const classes = useStyles()
+  const isMobileXs = useMediaQuery((theme) => theme.breakpoints.down('xs'))
   const dataProvider = useDataProvider()
   const dispatch = useDispatch()
   const history = useHistory()
@@ -333,22 +412,22 @@ const Home = () => {
         const [recentRes, mostRes, newRes, artistRes, playlistRes] =
           await Promise.all([
             dataProvider.getList('album', {
-              pagination: { page: 1, perPage: 4 },
+              pagination: { page: 1, perPage: 12 },
               sort: { field: 'play_date', order: 'DESC' },
               filter: { recently_played: true },
             }),
             dataProvider.getList('album', {
-              pagination: { page: 1, perPage: 4 },
+              pagination: { page: 1, perPage: 12 },
               sort: { field: 'play_count', order: 'DESC' },
               filter: {},
             }),
             dataProvider.getList('album', {
-              pagination: { page: 1, perPage: 4 },
+              pagination: { page: 1, perPage: 12 },
               sort: { field: 'recently_added', order: 'DESC' },
               filter: {},
             }),
             dataProvider.getList('artist', {
-              pagination: { page: 1, perPage: 4 },
+              pagination: { page: 1, perPage: 12 },
               sort: { field: 'playCount', order: 'DESC' },
               filter: {},
             }),
@@ -452,46 +531,53 @@ const Home = () => {
     recentlyPlayed.length === 0 &&
     mostPlayed.length === 0
 
-  const renderAlbumGrid = (albums) => (
-    <div className={classes.mediaGrid}>
-      {albums.map((album) => {
-        const coverUrl = subsonic.getCoverArtUrl(album, 300)
-        return (
-          <Link
-            key={album.id}
-            to={`/album/${album.id}/show`}
-            className={classes.mediaCard}
-          >
-            <div className={classes.coverWrap}>
-              {coverUrl ? (
-                <img
-                  src={coverUrl}
-                  alt={album.name}
-                  className={classes.coverImg}
-                  loading="lazy"
-                />
-              ) : (
-                <MusicNoteIcon className={classes.fallbackIcon} />
-              )}
-              <button
-                type="button"
-                aria-label={`Play ${album.name}`}
-                className={classes.floatingPlayBtn}
-                onClick={(e) => handlePlayAlbum(e, album.id)}
+  const renderAlbumGrid = (albums) => {
+    const visibleAlbums = isMobileXs ? albums : albums.slice(0, 4)
+    return (
+      <div className={classes.mediaGrid}>
+        {visibleAlbums.map((album) => {
+          const coverUrl = subsonic.getCoverArtUrl(album, 300)
+          return (
+            <Link
+              key={album.id}
+              to={`/album/${album.id}/show`}
+              className={classes.mediaCard}
+            >
+              <div className={classes.coverWrap}>
+                {coverUrl ? (
+                  <img
+                    src={coverUrl}
+                    alt={album.name}
+                    className={classes.coverImg}
+                    loading="lazy"
+                  />
+                ) : (
+                  <MusicNoteIcon className={classes.fallbackIcon} />
+                )}
+                <button
+                  type="button"
+                  aria-label={`Play ${album.name}`}
+                  className={classes.floatingPlayBtn}
+                  onClick={(e) => handlePlayAlbum(e, album.id)}
+                >
+                  <PlayArrowIcon />
+                </button>
+              </div>
+              <h3 className={`${classes.cardTitle} ${classes.cardTitleCompact}`}>
+                {album.name}
+              </h3>
+              <p
+                className={`${classes.cardSubtitle} ${classes.cardSubCompact}`}
               >
-                <PlayArrowIcon />
-              </button>
-            </div>
-            <h3 className={classes.cardTitle}>{album.name}</h3>
-            <p className={classes.cardSubtitle}>
-              {album.albumArtist}
-              {album.minYear ? ` • ${album.minYear}` : ''}
-            </p>
-          </Link>
-        )
-      })}
-    </div>
-  )
+                {album.albumArtist}
+                {album.minYear ? ` • ${album.minYear}` : ''}
+              </p>
+            </Link>
+          )
+        })}
+      </div>
+    )
+  }
 
   return (
     <div className={classes.root}>
@@ -600,8 +686,8 @@ const Home = () => {
               Show all
             </Link>
           </div>
-          <div className={classes.mediaGrid}>
-            {topArtists.map((artist) => {
+          <div className={`${classes.mediaGrid} ${classes.artistGrid}`}>
+            {(isMobileXs ? topArtists : topArtists.slice(0, 4)).map((artist) => {
               const coverUrl = subsonic.getCoverArtUrl(artist, 300)
               return (
                 <Link
@@ -621,16 +707,23 @@ const Home = () => {
                     <button
                       type="button"
                       aria-label={`Play ${artist.name}`}
-                      className={classes.floatingPlayBtn}
+                      className={`${classes.floatingPlayBtn} ${classes.artistFloatingPlayBtn}`}
                       onClick={(e) => handlePlayArtist(e, artist.id)}
                     >
                       <PlayArrowIcon />
                     </button>
                   </div>
-                  <h3 className={classes.cardTitle} style={{ width: '100%' }}>
+                  <h3
+                    className={`${classes.cardTitle} ${classes.cardTitleCompact}`}
+                    style={{ width: '100%' }}
+                  >
                     {artist.name}
                   </h3>
-                  <p className={classes.cardSubtitle}>Artist</p>
+                  <p
+                    className={`${classes.cardSubtitle} ${classes.artistMobileSub}`}
+                  >
+                    Artist
+                  </p>
                 </Link>
               )
             })}
