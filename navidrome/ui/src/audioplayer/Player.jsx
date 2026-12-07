@@ -573,6 +573,17 @@ const Player = () => {
               audioInstance.currentTime = Math.max(0, value)
             }
             break
+          case 'seek_delta':
+            if (typeof value === 'number' && Number.isFinite(value)) {
+              const dur = Number.isFinite(audioInstance.duration)
+                ? audioInstance.duration
+                : Infinity
+              audioInstance.currentTime = Math.min(
+                dur,
+                Math.max(0, (audioInstance.currentTime || 0) + value),
+              )
+            }
+            break
           default:
             break
         }
@@ -583,7 +594,17 @@ const Player = () => {
       if (isRemoteModeRef.current) {
         return
       }
-      const cur = playerStateRef.current?.current || {}
+      const st = playerStateRef.current || {}
+      const queue = st.queue || []
+      const qIdx =
+        st.playIndex != null
+          ? st.playIndex
+          : Math.max(0, st.savedPlayIndex || 0)
+      const fallbackItem = queue[qIdx] || {}
+      const cur =
+        st.current && (st.current.trackId || st.current.name)
+          ? st.current
+          : fallbackItem
       const song = cur.song || cur || {}
       const rawDuration = audioInstance.duration
       const fallbackDuration = Number(cur.duration || song.duration || 0)
@@ -606,7 +627,7 @@ const Player = () => {
           (cur.trackId
             ? subsonic.getCoverArtUrl(
                 { id: cur.trackId, updatedAt: song.updatedAt, album: song.album },
-                300,
+                512,
               )
             : '')
         if (rawCover) {
@@ -688,7 +709,14 @@ const Player = () => {
       document.removeEventListener('visibilitychange', syncMediaSession)
       clearInterval(syncTimer)
     }
-  }, [audioInstance, playerState.current?.id, playerState.current?.trackId])
+  }, [
+    audioInstance,
+    playerState.current?.id,
+    playerState.current?.trackId,
+    playerState.queue,
+    playerState.playIndex,
+    playerState.savedPlayIndex,
+  ])
 
   // Spotify Connect: register when authenticated & pause local audio if switched to remote
   useEffect(() => {

@@ -54,7 +54,9 @@ class PlaybackService : Service() {
         private const val CHANNEL_ID = "sevencols_playback_channel"
         private const val NOTIF_ID = 7001
         private const val ACTION_PREV = "com.sevencols.music.ACTION_PREV"
+        private const val ACTION_REW10 = "com.sevencols.music.ACTION_REW10"
         private const val ACTION_TOGGLE = "com.sevencols.music.ACTION_TOGGLE"
+        private const val ACTION_FWD10 = "com.sevencols.music.ACTION_FWD10"
         private const val ACTION_NEXT = "com.sevencols.music.ACTION_NEXT"
         private const val ACTION_STOP = "com.sevencols.music.ACTION_STOP"
     }
@@ -80,9 +82,14 @@ class PlaybackService : Service() {
     var activityFileChooserHandler: ((Intent, ValueCallback<Array<Uri>>) -> Boolean)? = null
 
     private var currentTitle = "Sevencols Music"
-    private var currentArtist = "Ready in background"
+    private var currentArtist = "Ready to stream"
     private var currentCoverUrl = ""
     private var currentArtwork: Bitmap? = null
+    private var defaultArtwork: Bitmap? = null
+    private var currentAccentColor: Int = Color.parseColor("#5C2300")
+    private val artworkCache = object : LinkedHashMap<String, Bitmap>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Bitmap>?): Boolean = size > 12
+    }
     private var currentPlaying = false
     private var currentPositionMs = 0L
     private var currentDurationMs = 0L
@@ -117,6 +124,11 @@ class PlaybackService : Service() {
         super.onCreate()
         notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        defaultArtwork = try {
+            BitmapFactory.decodeResource(resources, R.mipmap.ic_launcher)
+        } catch (_: Throwable) {
+            null
+        }
         createNotificationChannel()
         initWakeLocks()
         initMediaSession()
@@ -126,7 +138,9 @@ class PlaybackService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_PREV -> dispatchWebAction("prev", null)
+            ACTION_REW10 -> dispatchWebAction("seek_delta", -10.0)
             ACTION_TOGGLE -> dispatchWebAction("toggle_play", null)
+            ACTION_FWD10 -> dispatchWebAction("seek_delta", 10.0)
             ACTION_NEXT -> dispatchWebAction("next", null)
             ACTION_STOP -> {
                 dispatchWebAction("pause", null)
@@ -385,6 +399,14 @@ class PlaybackService : Service() {
                     dispatchWebAction("prev", null)
                 }
 
+                override fun onRewind() {
+                    dispatchWebAction("seek_delta", -10.0)
+                }
+
+                override fun onFastForward() {
+                    dispatchWebAction("seek_delta", 10.0)
+                }
+
                 override fun onSeekTo(pos: Long) {
                     val sec = pos.toDouble() / 1000.0
                     dispatchWebAction("seek", sec)
@@ -487,10 +509,17 @@ class PlaybackService : Service() {
 
                     if (coverUrl.isNotBlank() && coverUrl != currentCoverUrl) {
                         currentCoverUrl = coverUrl
-                        fetchArtworkAsync(coverUrl)
+                        val cached = synchronized(artworkCache) { artworkCache[coverUrl] }
+                        if (cached != null) {
+                            currentArtwork = cached
+                            currentAccentColor = extractRichDarkColor(cached)
+                        } else {
+                            fetchArtworkAsync(coverUrl)
+                        }
                     } else if (coverUrl.isBlank()) {
                         currentCoverUrl = ""
                         currentArtwork = null
+                        currentAccentColor = Color.parseColor("#5C2300")
                     }
 
                     syncMediaSessionMetadataAndState()
@@ -502,25 +531,61 @@ class PlaybackService : Service() {
         }
     }
 
+    private fun extractRichDarkColor(bitmap: Bitmap): Int {
+        return try {
+            val scaled = Bitmap.createScaledBitmap(bitmap, 12, 12, true)
+            var rSum = 0L
+            var gSum = 0L
+            var bSum = 0L
+            var count = 0L
+            for (y in 2 until 10) {
+                for (x in 2 until 10) {
+                    val px = scaled.getPixel(x, y)
+                    rSum += Color.red(px)
+                    gSum += Color.green(px)
+                    bSum += Color.blue(px)
+                    count++
+                }
+            }
+            if (scaled !== bitmap) scaled.recycle()
+            if (count == 0L) return Color.parseColor("#5C2300")
+            val r = ((rSum / count) * 0.45).toInt().coerceIn(20, 120)
+            val g = ((gSum / count) * 0.45).toInt().coerceIn(14, 96)
+            val b = ((bSum / count) * 0.45).toInt().coerceIn(14, 110)
+            Color.rgb(r, g, b)
+        } catch (_: Throwable) {
+            Color.parseColor("#5C2300")
+        }
+    }
+
     private fun fetchArtworkAsync(urlStr: String) {
         artExecutor.execute {
             try {
                 val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 5000
-                    readTimeout = 5000
+                    connectTimeout = 6000
+                    readTimeout = 6000
+                    instanceFollowRedirects = true
+                    setRequestProperty("Accept", "image/*")
                     val cookies = CookieManager.getInstance().getCookie(urlStr)
                     if (!cookies.isNullOrBlank()) {
                         setRequestProperty("Cookie", cookies)
                     }
                 }
-                conn.inputStream.use { stream ->
-                    val bmp = BitmapFactory.decodeStream(stream)
-                    if (bmp != null) {
-                        mainHandler.post {
-                            if (currentCoverUrl == urlStr) {
-                                currentArtwork = bmp
-                                syncMediaSessionMetadataAndState()
-                                notificationManager.notify(NOTIF_ID, buildNotification())
+                if (conn.responseCode in 200..299) {
+                    conn.inputStream.use { stream ->
+                        val bmp = BitmapFactory.decodeStream(stream)
+                        if (bmp != null) {
+                            synchronized(artworkCache) {
+                                artworkCache[urlStr] = bmp
+                            }
+                            val accent = extractRichDarkColor(bmp)
+                            mainHandler.post {
+                                if (currentCoverUrl == urlStr) {
+                                    currentArtwork = bmp
+                                    currentAccentColor = accent
+                                    syncMediaSessionMetadataAndState()
+                                    notificationManager.notify(NOTIF_ID, buildNotification())
+                                }
                             }
                         }
                     }
@@ -532,13 +597,21 @@ class PlaybackService : Service() {
     }
 
     private fun syncMediaSessionMetadataAndState() {
+        val artwork = currentArtwork ?: defaultArtwork
         val metadataBuilder = MediaMetadataCompat.Builder()
             .putString(MediaMetadataCompat.METADATA_KEY_TITLE, currentTitle)
             .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, currentArtist)
             .putString(MediaMetadataCompat.METADATA_KEY_ALBUM, "Sevencols Music")
-            .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, currentDurationMs)
-        currentArtwork?.let {
+        if (currentDurationMs > 0L) {
+            metadataBuilder.putLong(MediaMetadataCompat.METADATA_KEY_DURATION, currentDurationMs)
+        }
+        if (currentCoverUrl.isNotBlank()) {
+            metadataBuilder.putString(MediaMetadataCompat.METADATA_KEY_ALBUM_ART_URI, currentCoverUrl)
+        }
+        artwork?.let {
             metadataBuilder.putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, it)
+            metadataBuilder.putBitmap(MediaMetadataCompat.METADATA_KEY_ART, it)
+            metadataBuilder.putBitmap(MediaMetadataCompat.METADATA_KEY_DISPLAY_ICON, it)
         }
         mediaSession.setMetadata(metadataBuilder.build())
 
@@ -553,6 +626,8 @@ class PlaybackService : Service() {
             PlaybackStateCompat.ACTION_PLAY_PAUSE or
             PlaybackStateCompat.ACTION_SKIP_TO_NEXT or
             PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS or
+            PlaybackStateCompat.ACTION_REWIND or
+            PlaybackStateCompat.ACTION_FAST_FORWARD or
             PlaybackStateCompat.ACTION_SEEK_TO or
             PlaybackStateCompat.ACTION_STOP
 
@@ -577,49 +652,60 @@ class PlaybackService : Service() {
             Intent(this, PlaybackService::class.java).setAction(ACTION_PREV),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val togglePending = PendingIntent.getService(
+        val rewPending = PendingIntent.getService(
             this,
             2,
+            Intent(this, PlaybackService::class.java).setAction(ACTION_REW10),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val togglePending = PendingIntent.getService(
+            this,
+            3,
             Intent(this, PlaybackService::class.java).setAction(ACTION_TOGGLE),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val fwdPending = PendingIntent.getService(
+            this,
+            4,
+            Intent(this, PlaybackService::class.java).setAction(ACTION_FWD10),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val nextPending = PendingIntent.getService(
             this,
-            3,
+            5,
             Intent(this, PlaybackService::class.java).setAction(ACTION_NEXT),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        val stopPending = PendingIntent.getService(
-            this,
-            4,
-            Intent(this, PlaybackService::class.java).setAction(ACTION_STOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
         val playPauseIcon = if (currentPlaying) {
-            android.R.drawable.ic_media_pause
+            R.drawable.ic_media_pause
         } else {
-            android.R.drawable.ic_media_play
+            R.drawable.ic_media_play
         }
         val playPauseLabel = if (currentPlaying) "Pause" else "Play"
+        val artwork = currentArtwork ?: defaultArtwork
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_music_notif)
             .setContentTitle(currentTitle)
             .setContentText(currentArtist)
-            .setLargeIcon(currentArtwork)
+            .setSubText("Sevencols Studio")
+            .setLargeIcon(artwork)
+            .setColor(currentAccentColor)
+            .setColorized(true)
             .setContentIntent(openIntent)
             .setOngoing(currentPlaying)
             .setOnlyAlertOnce(true)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .addAction(android.R.drawable.ic_media_previous, "Previous", prevPending)
+            .addAction(R.drawable.ic_media_prev, "Previous", prevPending)
+            .addAction(R.drawable.ic_media_rew10, "Rewind 10s", rewPending)
             .addAction(playPauseIcon, playPauseLabel, togglePending)
-            .addAction(android.R.drawable.ic_media_next, "Next", nextPending)
-            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Stop", stopPending)
+            .addAction(R.drawable.ic_media_fwd10, "Forward 10s", fwdPending)
+            .addAction(R.drawable.ic_media_next, "Next", nextPending)
             .setStyle(
                 MediaStyle()
                     .setMediaSession(mediaSession.sessionToken)
-                    .setShowActionsInCompactView(0, 1, 2)
+                    .setShowActionsInCompactView(0, 2, 4)
             )
             .build()
     }
