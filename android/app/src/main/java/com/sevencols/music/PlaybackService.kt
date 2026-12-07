@@ -1,0 +1,600 @@
+package com.sevencols.music
+
+import android.annotation.SuppressLint
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.MutableContextWrapper
+import android.content.pm.ServiceInfo
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Color
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
+import android.net.Uri
+import android.net.wifi.WifiManager
+import android.os.Binder
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.PowerManager
+import android.os.SystemClock
+import android.support.v4.media.MediaMetadataCompat
+import android.support.v4.media.session.MediaSessionCompat
+import android.support.v4.media.session.PlaybackStateCompat
+import android.view.ViewGroup
+import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import androidx.media.app.NotificationCompat.MediaStyle
+import androidx.media.session.MediaButtonReceiver
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.Executors
+
+class PlaybackService : Service() {
+
+    companion object {
+        const val START_URL = "https://music.sevencols.com/"
+        private const val CHANNEL_ID = "sevencols_playback_channel"
+        private const val NOTIF_ID = 7001
+        private const val ACTION_PREV = "com.sevencols.music.ACTION_PREV"
+        private const val ACTION_TOGGLE = "com.sevencols.music.ACTION_TOGGLE"
+        private const val ACTION_NEXT = "com.sevencols.music.ACTION_NEXT"
+        private const val ACTION_STOP = "com.sevencols.music.ACTION_STOP"
+    }
+
+    inner class LocalBinder : Binder() {
+        fun getService(): PlaybackService = this@PlaybackService
+    }
+
+    private val binder = LocalBinder()
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val artExecutor = Executors.newSingleThreadExecutor()
+
+    private lateinit var mediaSession: MediaSessionCompat
+    private lateinit var notificationManager: NotificationManager
+    private lateinit var audioManager: AudioManager
+    private var wakeLock: PowerManager.WakeLock? = null
+    private var wifiLock: WifiManager.WifiLock? = null
+    private var audioFocusRequest: AudioFocusRequest? = null
+
+    private var webViewContext: MutableContextWrapper? = null
+    private var webView: WebView? = null
+    private var fileChooserCallback: ValueCallback<Array<Uri>>? = null
+    var activityFileChooserHandler: ((Intent, ValueCallback<Array<Uri>>) -> Boolean)? = null
+
+    private var currentTitle = "Sevencols Music"
+    private var currentArtist = "Ready in background"
+    private var currentCoverUrl = ""
+    private var currentArtwork: Bitmap? = null
+    private var currentPlaying = false
+    private var currentPositionMs = 0L
+    private var currentDurationMs = 0L
+    private var hasAudioFocus = false
+    private var pausedByTransientLoss = false
+
+    private val audioFocusListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
+        when (focusChange) {
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                if (currentPlaying) {
+                    pausedByTransientLoss = true
+                    dispatchWebAction("pause", null)
+                }
+            }
+            AudioManager.AUDIOFOCUS_GAIN -> {
+                if (pausedByTransientLoss) {
+                    pausedByTransientLoss = false
+                    dispatchWebAction("play", null)
+                }
+            }
+            AudioManager.AUDIOFOCUS_LOSS -> {
+                pausedByTransientLoss = false
+                hasAudioFocus = false
+                if (currentPlaying) {
+                    dispatchWebAction("pause", null)
+                }
+            }
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        createNotificationChannel()
+        initWakeLocks()
+        initMediaSession()
+        startForegroundSafely(buildNotification())
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_PREV -> dispatchWebAction("prev", null)
+            ACTION_TOGGLE -> dispatchWebAction("toggle_play", null)
+            ACTION_NEXT -> dispatchWebAction("next", null)
+            ACTION_STOP -> {
+                dispatchWebAction("pause", null)
+                currentPlaying = false
+                releaseWakeLocks()
+                abandonFocus()
+                ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            else -> {
+                MediaButtonReceiver.handleIntent(mediaSession, intent)
+                startForegroundSafely(buildNotification())
+            }
+        }
+        return START_STICKY
+    }
+
+    override fun onBind(intent: Intent?): IBinder = binder
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        if (!currentPlaying) {
+            releaseWakeLocks()
+            abandonFocus()
+            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+            stopSelf()
+        }
+        super.onTaskRemoved(rootIntent)
+    }
+
+    override fun onDestroy() {
+        mainHandler.removeCallbacksAndMessages(null)
+        artExecutor.shutdownNow()
+        releaseWakeLocks()
+        abandonFocus()
+        try {
+            mediaSession.isActive = false
+            mediaSession.release()
+        } catch (_: Throwable) {
+        }
+        try {
+            (webView?.parent as? ViewGroup)?.removeView(webView)
+            webView?.destroy()
+            webView = null
+        } catch (_: Throwable) {
+        }
+        super.onDestroy()
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    fun getOrCreateWebView(hostContext: Context): WebView {
+        if (webView != null) {
+            webViewContext?.baseContext = hostContext
+            webView?.resumeTimers()
+            return webView!!
+        }
+
+        val wrapper = MutableContextWrapper(hostContext)
+        webViewContext = wrapper
+
+        val wv = WebView(wrapper).apply {
+            setBackgroundColor(Color.parseColor("#0A0A0A"))
+            isVerticalScrollBarEnabled = false
+            isHorizontalScrollBarEnabled = false
+            settings.apply {
+                javaScriptEnabled = true
+                domStorageEnabled = true
+                databaseEnabled = true
+                mediaPlaybackRequiresUserGesture = false
+                allowFileAccess = true
+                allowContentAccess = true
+                useWideViewPort = true
+                loadWithOverviewMode = true
+                mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                cacheMode = WebSettings.LOAD_DEFAULT
+                if (!userAgentString.contains("SevencolsMusicAPK")) {
+                    userAgentString = "$userAgentString SevencolsMusicAPK/1.0"
+                }
+            }
+
+            val targetWebView = this
+            CookieManager.getInstance().apply {
+                setAcceptCookie(true)
+                setAcceptThirdPartyCookies(targetWebView, true)
+            }
+
+            addJavascriptInterface(NativeBridge(), "SevencolsNative")
+
+            webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(
+                    view: WebView?,
+                    request: WebResourceRequest?
+                ): Boolean {
+                    val uri = request?.url ?: return false
+                    val scheme = uri.scheme?.lowercase() ?: return false
+                    if (scheme == "http" || scheme == "https") {
+                        return false
+                    }
+                    return try {
+                        val external = Intent(Intent.ACTION_VIEW, uri).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        applicationContext.startActivity(external)
+                        true
+                    } catch (_: Throwable) {
+                        false
+                    }
+                }
+
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    super.onPageFinished(view, url)
+                    CookieManager.getInstance().flush()
+                }
+            }
+
+            webChromeClient = object : WebChromeClient() {
+                override fun onShowFileChooser(
+                    webView: WebView?,
+                    filePathCallback: ValueCallback<Array<Uri>>?,
+                    fileChooserParams: FileChooserParams?
+                ): Boolean {
+                    if (filePathCallback == null || fileChooserParams == null) return false
+                    fileChooserCallback?.onReceiveValue(null)
+                    fileChooserCallback = filePathCallback
+                    val handler = activityFileChooserHandler
+                    return if (handler != null) {
+                        val intent = fileChooserParams.createIntent()
+                        if (!handler(intent, filePathCallback)) {
+                            fileChooserCallback = null
+                            false
+                        } else {
+                            true
+                        }
+                    } else {
+                        fileChooserCallback = null
+                        false
+                    }
+                }
+            }
+        }
+
+        wv.loadUrl(START_URL)
+        webView = wv
+        return wv
+    }
+
+    fun detachWebViewContext() {
+        webViewContext?.baseContext = applicationContext
+    }
+
+    private fun initWakeLocks() {
+        val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+        wakeLock = pm.newWakeLock(
+            PowerManager.PARTIAL_WAKE_LOCK,
+            "SevencolsMusic::AudioWakeLock"
+        ).apply {
+            setReferenceCounted(false)
+        }
+        val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+        @Suppress("DEPRECATION")
+        val lockMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+        } else {
+            WifiManager.WIFI_MODE_FULL_HIGH_PERF
+        }
+        wifiLock = wm.createWifiLock(lockMode, "SevencolsMusic::WifiLock").apply {
+            setReferenceCounted(false)
+        }
+        acquireWakeLocks()
+    }
+
+    private fun acquireWakeLocks() {
+        try {
+            if (wakeLock?.isHeld == false) {
+                wakeLock?.acquire(12 * 60 * 60 * 1000L)
+            }
+            if (wifiLock?.isHeld == false) {
+                wifiLock?.acquire()
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun releaseWakeLocks() {
+        try {
+            if (wakeLock?.isHeld == true) wakeLock?.release()
+            if (wifiLock?.isHeld == true) wifiLock?.release()
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun requestFocusIfNeeded() {
+        if (hasAudioFocus) return
+        val result = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val attrs = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                .build()
+            val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                .setAudioAttributes(attrs)
+                .setAcceptsDelayedFocusGain(true)
+                .setOnAudioFocusChangeListener(audioFocusListener)
+                .build()
+            audioFocusRequest = req
+            audioManager.requestAudioFocus(req)
+        } else {
+            @Suppress("DEPRECATION")
+            audioManager.requestAudioFocus(
+                audioFocusListener,
+                AudioManager.STREAM_MUSIC,
+                AudioManager.AUDIOFOCUS_GAIN
+            )
+        }
+        hasAudioFocus = result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+    }
+
+    private fun abandonFocus() {
+        if (!hasAudioFocus) return
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                audioFocusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
+            } else {
+                @Suppress("DEPRECATION")
+                audioManager.abandonAudioFocus(audioFocusListener)
+            }
+        } catch (_: Throwable) {
+        }
+        hasAudioFocus = false
+    }
+
+    private fun initMediaSession() {
+        val pendingActivity = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        mediaSession = MediaSessionCompat(this, "SevencolsMusicSession").apply {
+            setSessionActivity(pendingActivity)
+            setCallback(object : MediaSessionCompat.Callback() {
+                override fun onPlay() {
+                    dispatchWebAction("play", null)
+                }
+
+                override fun onPause() {
+                    dispatchWebAction("pause", null)
+                }
+
+                override fun onSkipToNext() {
+                    dispatchWebAction("next", null)
+                }
+
+                override fun onSkipToPrevious() {
+                    dispatchWebAction("prev", null)
+                }
+
+                override fun onSeekTo(pos: Long) {
+                    val sec = pos.toDouble() / 1000.0
+                    dispatchWebAction("seek", sec)
+                }
+
+                override fun onStop() {
+                    dispatchWebAction("pause", null)
+                }
+            })
+            isActive = true
+        }
+        syncMediaSessionMetadataAndState()
+    }
+
+    private fun dispatchWebAction(action: String, value: Double?) {
+        mainHandler.post {
+            val wv = webView ?: return@post
+            wv.resumeTimers()
+            val arg = value?.toString() ?: "null"
+            val js = "window.__sevencolsNativeAction && window.__sevencolsNativeAction('$action', $arg);"
+            wv.evaluateJavascript(js, null)
+        }
+    }
+
+    inner class NativeBridge {
+        @JavascriptInterface
+        fun updatePlaybackState(jsonStr: String) {
+            mainHandler.post {
+                try {
+                    val obj = JSONObject(jsonStr)
+                    val title = obj.optString("title", "").ifBlank { "Sevencols Music" }
+                    val artist = obj.optString("artist", "").ifBlank { "Sevencols Studio" }
+                    val coverUrl = obj.optString("coverUrl", "")
+                    val playing = obj.optBoolean("playing", false)
+                    val posSec = obj.optDouble("position", 0.0)
+                    val durSec = obj.optDouble("duration", 0.0)
+
+                    currentTitle = title
+                    currentArtist = artist
+                    currentPlaying = playing
+                    currentPositionMs = (posSec.coerceAtLeast(0.0) * 1000.0).toLong()
+                    currentDurationMs = (durSec.coerceAtLeast(0.0) * 1000.0).toLong()
+
+                    acquireWakeLocks()
+                    if (playing) {
+                        pausedByTransientLoss = false
+                        requestFocusIfNeeded()
+                    }
+
+                    if (coverUrl.isNotBlank() && coverUrl != currentCoverUrl) {
+                        currentCoverUrl = coverUrl
+                        fetchArtworkAsync(coverUrl)
+                    } else if (coverUrl.isBlank()) {
+                        currentCoverUrl = ""
+                        currentArtwork = null
+                    }
+
+                    syncMediaSessionMetadataAndState()
+                    val notif = buildNotification()
+                    notificationManager.notify(NOTIF_ID, notif)
+                } catch (_: Throwable) {
+                }
+            }
+        }
+    }
+
+    private fun fetchArtworkAsync(urlStr: String) {
+        artExecutor.execute {
+            try {
+                val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 5000
+                    readTimeout = 5000
+                    val cookies = CookieManager.getInstance().getCookie(urlStr)
+                    if (!cookies.isNullOrBlank()) {
+                        setRequestProperty("Cookie", cookies)
+                    }
+                }
+                conn.inputStream.use { stream ->
+                    val bmp = BitmapFactory.decodeStream(stream)
+                    if (bmp != null) {
+                        mainHandler.post {
+                            if (currentCoverUrl == urlStr) {
+                                currentArtwork = bmp
+                                syncMediaSessionMetadataAndState()
+                                notificationManager.notify(NOTIF_ID, buildNotification())
+                            }
+                        }
+                    }
+                }
+                conn.disconnect()
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    private fun syncMediaSessionMetadataAndState() {
+        val metadataBuilder = MediaMetadataCompat.Builder()
+            .putString(MediaMetadataCompat.METADATA_KEY_TITLE, currentTitle)
+            .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, currentArtist)
+            .putString(MediaMetadataCompat.METADATA_KEY_ALBUM, "Sevencols Music")
+            .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, currentDurationMs)
+        currentArtwork?.let {
+            metadataBuilder.putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, it)
+        }
+        mediaSession.setMetadata(metadataBuilder.build())
+
+        val stateCode = if (currentPlaying) {
+            PlaybackStateCompat.STATE_PLAYING
+        } else {
+            PlaybackStateCompat.STATE_PAUSED
+        }
+        val speed = if (currentPlaying) 1.0f else 0.0f
+        val actions = PlaybackStateCompat.ACTION_PLAY or
+            PlaybackStateCompat.ACTION_PAUSE or
+            PlaybackStateCompat.ACTION_PLAY_PAUSE or
+            PlaybackStateCompat.ACTION_SKIP_TO_NEXT or
+            PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS or
+            PlaybackStateCompat.ACTION_SEEK_TO or
+            PlaybackStateCompat.ACTION_STOP
+
+        val playbackState = PlaybackStateCompat.Builder()
+            .setActions(actions)
+            .setState(stateCode, currentPositionMs, speed, SystemClock.elapsedRealtime())
+            .build()
+        mediaSession.setPlaybackState(playbackState)
+    }
+
+    private fun buildNotification(): Notification {
+        val openIntent = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val prevPending = PendingIntent.getService(
+            this,
+            1,
+            Intent(this, PlaybackService::class.java).setAction(ACTION_PREV),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val togglePending = PendingIntent.getService(
+            this,
+            2,
+            Intent(this, PlaybackService::class.java).setAction(ACTION_TOGGLE),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val nextPending = PendingIntent.getService(
+            this,
+            3,
+            Intent(this, PlaybackService::class.java).setAction(ACTION_NEXT),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val stopPending = PendingIntent.getService(
+            this,
+            4,
+            Intent(this, PlaybackService::class.java).setAction(ACTION_STOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val playPauseIcon = if (currentPlaying) {
+            android.R.drawable.ic_media_pause
+        } else {
+            android.R.drawable.ic_media_play
+        }
+        val playPauseLabel = if (currentPlaying) "Pause" else "Play"
+
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_music_notif)
+            .setContentTitle(currentTitle)
+            .setContentText(currentArtist)
+            .setLargeIcon(currentArtwork)
+            .setContentIntent(openIntent)
+            .setOngoing(currentPlaying)
+            .setOnlyAlertOnce(true)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .addAction(android.R.drawable.ic_media_previous, "Previous", prevPending)
+            .addAction(playPauseIcon, playPauseLabel, togglePending)
+            .addAction(android.R.drawable.ic_media_next, "Next", nextPending)
+            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Stop", stopPending)
+            .setStyle(
+                MediaStyle()
+                    .setMediaSession(mediaSession.sessionToken)
+                    .setShowActionsInCompactView(0, 1, 2)
+            )
+            .build()
+    }
+
+    private fun startForegroundSafely(notification: Notification) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ServiceCompat.startForeground(
+                this,
+                NOTIF_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+            )
+        } else {
+            startForeground(NOTIF_ID, notification)
+        }
+    }
+
+    private fun createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                "Sevencols Music Playback",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "Keeps music & announcements playing when screen is locked"
+                setShowBadge(false)
+            }
+            notificationManager.createNotificationChannel(channel)
+        }
+    }
+}

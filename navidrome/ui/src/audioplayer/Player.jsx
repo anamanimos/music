@@ -281,7 +281,9 @@ const Player = () => {
         <PlayerToolbar id={current.trackId} isRadio={current.isRadio} />
       ),
       defaultVolume: isMobilePlayer ? 1 : playerState.volume,
-      showMediaSession: !current.isRadio,
+      showMediaSession:
+        !current.isRadio &&
+        !(typeof window !== 'undefined' && Boolean(window.SevencolsNative)),
     }
   }, [playerState, defaultOptions, isMobilePlayer])
 
@@ -539,21 +541,104 @@ const Player = () => {
     }
   }, [audioInstance])
 
-  // Keep Android/iOS lockscreen MediaSession playbackState & positionState accurate
+  // Keep Android/iOS lockscreen MediaSession & native APK ForegroundService synced
   useEffect(() => {
-    if (!audioInstance || typeof navigator === 'undefined' || !('mediaSession' in navigator)) {
-      return undefined
+    if (!audioInstance) return undefined
+
+    if (typeof window !== 'undefined') {
+      window.__sevencolsNativeAction = (action, value) => {
+        switch (action) {
+          case 'play':
+            audioInstance.play()?.catch(() => {})
+            break
+          case 'pause':
+            audioInstance.pause()
+            break
+          case 'toggle_play':
+            if (audioInstance.paused) audioInstance.play()?.catch(() => {})
+            else audioInstance.pause()
+            break
+          case 'next':
+            document
+              .querySelector('.react-jinke-music-player-main .next-audio')
+              ?.click()
+            break
+          case 'prev':
+            document
+              .querySelector('.react-jinke-music-player-main .prev-audio')
+              ?.click()
+            break
+          case 'seek':
+            if (typeof value === 'number' && Number.isFinite(value)) {
+              audioInstance.currentTime = Math.max(0, value)
+            }
+            break
+          default:
+            break
+        }
+      }
     }
+
     const syncMediaSession = () => {
-      if (isRemoteModeRef.current || playerStateRef.current?.current?.isRadio) {
+      if (isRemoteModeRef.current) {
         return
       }
+      const cur = playerStateRef.current?.current || {}
+      const song = cur.song || cur || {}
       const rawDuration = audioInstance.duration
-      const fallbackDuration = Number(playerStateRef.current?.current?.duration || 0)
+      const fallbackDuration = Number(cur.duration || song.duration || 0)
       const duration =
         Number.isFinite(rawDuration) && rawDuration > 0
           ? rawDuration
           : fallbackDuration
+      const position =
+        Number.isFinite(duration) && duration > 0
+          ? Math.min(duration, Math.max(0, Number(audioInstance.currentTime || 0)))
+          : Math.max(0, Number(audioInstance.currentTime || 0))
+
+      if (
+        typeof window !== 'undefined' &&
+        typeof window.SevencolsNative?.updatePlaybackState === 'function'
+      ) {
+        let absCoverUrl = ''
+        const rawCover =
+          cur.cover ||
+          (cur.trackId
+            ? subsonic.getCoverArtUrl(
+                { id: cur.trackId, updatedAt: song.updatedAt, album: song.album },
+                300,
+              )
+            : '')
+        if (rawCover) {
+          try {
+            absCoverUrl = new URL(rawCover, window.location.origin).href
+          } catch {
+            absCoverUrl = rawCover
+          }
+        }
+        try {
+          window.SevencolsNative.updatePlaybackState(
+            JSON.stringify({
+              title: cur.name || song.title || 'Sevencols Music',
+              artist: cur.singer || song.artist || 'Sevencols Studio',
+              coverUrl: absCoverUrl,
+              playing: !audioInstance.paused,
+              position,
+              duration: Number.isFinite(duration) ? duration : 0,
+            }),
+          )
+        } catch {
+          // Ignore native bridge serialization errors
+        }
+      }
+
+      if (
+        cur.isRadio ||
+        typeof navigator === 'undefined' ||
+        !('mediaSession' in navigator)
+      ) {
+        return
+      }
       try {
         navigator.mediaSession.playbackState = audioInstance.paused
           ? 'paused'
@@ -566,10 +651,6 @@ const Player = () => {
         Number.isFinite(duration) &&
         duration > 0
       ) {
-        const position = Math.min(
-          duration,
-          Math.max(0, Number(audioInstance.currentTime || 0)),
-        )
         try {
           navigator.mediaSession.setPositionState({
             duration,
