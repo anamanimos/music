@@ -4,8 +4,8 @@ const { WebSocketServer, WebSocket } = require('ws')
 
 const HOST = process.env.CONNECT_HOST || '127.0.0.1'
 const PORT = parseInt(process.env.CONNECT_PORT || '4537', 10)
-const OFFLINE_GRACE_MS = 10000
-const REMOVE_AFTER_OFFLINE_MS = 30000
+const OFFLINE_GRACE_MS = 45000
+const REMOVE_AFTER_OFFLINE_MS = 90000
 const HEARTBEAT_INTERVAL_MS = 15000
 
 const rooms = new Map()
@@ -302,10 +302,20 @@ function handleMessage(ws, msg) {
       if (!room) return
       const deviceId = String(msg.deviceId || ws._deviceId || '').trim()
       if (!deviceId || !room.devices.has(deviceId) || !msg.playback) return
-      if (room.activeDeviceId && room.activeDeviceId !== deviceId) return
-
       const hasQueue = Array.isArray(msg.playback.queue) && msg.playback.queue.length > 0
-      if (!room.activeDeviceId && (msg.playback.playing || hasQueue)) {
+      const isPlaying = Boolean(msg.playback.playing)
+
+      if (room.activeDeviceId && room.activeDeviceId !== deviceId) {
+        if (!(isPlaying && hasQueue)) return
+        const prevActive = room.activeDeviceId
+        room.activeDeviceId = deviceId
+        if (prevActive && room.devices.has(prevActive)) {
+          sendJson(room.devices.get(prevActive).ws, { type: 'pause_local' })
+        }
+      }
+
+      if (!room.activeDeviceId) {
+        if (!isPlaying && !hasQueue) return
         room.activeDeviceId = deviceId
       }
       room.playback = sanitizePlaybackUpdate(room, msg.playback, deviceId)
@@ -317,7 +327,15 @@ function handleMessage(ws, msg) {
       const room = resolveSocketRoom(ws, msg)
       if (!room) return
       const deviceId = String(msg.deviceId || ws._deviceId || '').trim()
-      if (!deviceId || room.activeDeviceId !== deviceId) return
+      if (!deviceId || !room.devices.has(deviceId)) return
+
+      const recoveredActive = !room.activeDeviceId && msg.playing === true
+      if (recoveredActive) {
+        room.activeDeviceId = deviceId
+      } else if (room.activeDeviceId !== deviceId) {
+        return
+      }
+
       room.playback = {
         ...room.playback,
         position:
@@ -330,6 +348,16 @@ function handleMessage(ws, msg) {
             : room.playback.duration,
         playing: typeof msg.playing === 'boolean' ? msg.playing : room.playback.playing,
         updatedAt: Date.now(),
+        ...(recoveredActive
+          ? { updatedByDeviceId: deviceId, rev: ++room.revCounter }
+          : {}),
+      }
+      if (recoveredActive) {
+        if (!Array.isArray(room.playback.queue) || room.playback.queue.length === 0) {
+          sendJson(ws, { type: 'request_state' })
+        }
+        broadcast(room, buildStatePayload(room))
+        break
       }
       broadcast(
         room,

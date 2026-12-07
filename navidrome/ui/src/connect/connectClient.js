@@ -53,7 +53,11 @@ class ConnectClient {
     this.retryMs = 1000
     this.started = false
     this.lifecycleBound = false
+    this.pendingStateUpdate = null
+    this.pendingClaim = null
     this.handlers = {
+      open: new Set(),
+      requestState: new Set(),
       command: new Set(),
       handoff: new Set(),
       pauseLocal: new Set(),
@@ -291,6 +295,16 @@ class ConnectClient {
         this.retryMs = 1000
         this.store?.dispatch(setConnectConnection(true))
         this.registerDevice()
+        if (this.pendingClaim) {
+          const payload = this.pendingClaim
+          this.pendingClaim = null
+          this.claimActive(payload)
+        } else if (this.pendingStateUpdate) {
+          const payload = this.pendingStateUpdate
+          this.pendingStateUpdate = null
+          this.sendStateUpdate(payload)
+        }
+        this.emit('open', { accountKey })
         this.refreshStateHttp()
 
         if (this.pingTimer) clearInterval(this.pingTimer)
@@ -374,6 +388,9 @@ class ConnectClient {
       case 'connect_error':
         this.emit('error', msg.error)
         break
+      case 'request_state':
+        this.emit('requestState', msg)
+        break
       default:
         break
     }
@@ -420,22 +437,39 @@ class ConnectClient {
 
   claimActive(playbackPayload) {
     const deviceId = this.store?.getState()?.connect?.deviceId
-    if (!deviceId) return
-    this.sendRaw({
+    if (!deviceId) return false
+    const sent = this.sendRaw({
       type: 'claim_active',
       deviceId,
       playback: playbackPayload,
     })
+    if (!sent && playbackPayload) {
+      this.pendingClaim = playbackPayload
+    } else if (sent) {
+      this.pendingClaim = null
+      this.pendingStateUpdate = null
+    }
+    return sent
   }
 
   sendStateUpdate(playbackPayload) {
     const deviceId = this.store?.getState()?.connect?.deviceId
-    if (!deviceId) return
-    this.sendRaw({
+    if (!deviceId) return false
+    const sent = this.sendRaw({
       type: 'state_update',
       deviceId,
       playback: playbackPayload,
     })
+    if (
+      !sent &&
+      playbackPayload &&
+      (playbackPayload.playing || playbackPayload.queue?.length > 0)
+    ) {
+      this.pendingStateUpdate = playbackPayload
+    } else if (sent) {
+      this.pendingStateUpdate = null
+    }
+    return sent
   }
 
   sendProgressUpdate({ position, duration, playing }) {

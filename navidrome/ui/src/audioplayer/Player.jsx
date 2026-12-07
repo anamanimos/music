@@ -61,6 +61,14 @@ const Player = () => {
   const isDuckingRef = useRef(false)
   const isRemoteModeRef = useRef(isRemoteMode)
   isRemoteModeRef.current = isRemoteMode
+  const connectMetaRef = useRef({
+    deviceId: connectState?.deviceId || null,
+    activeDeviceId: connectState?.activeDeviceId || null,
+  })
+  connectMetaRef.current = {
+    deviceId: connectState?.deviceId || null,
+    activeDeviceId: connectState?.activeDeviceId || null,
+  }
   const pendingHandoffRef = useRef(null)
   const autoQueuingRef = useRef(false)
   const [audioInstance, setAudioInstance] = useState(null)
@@ -548,17 +556,27 @@ const Player = () => {
     (playingOverride = null, posOverride = null) => {
       if (!authenticated || isRemoteModeRef.current) return
       const st = playerStateRef.current || {}
+      const queue = st.queue || []
+      const hasQueue = queue.length > 0
+      const isLocallyPlaying = Boolean(
+        playingOverride === true ||
+          (playingOverride !== false && audioInstance && !audioInstance.paused),
+      )
+      const { deviceId, activeDeviceId } = connectMetaRef.current
+      const isCurrentActive = Boolean(deviceId && activeDeviceId === deviceId)
+
+      if (!hasQueue && !isLocallyPlaying && !isCurrentActive) {
+        return
+      }
+
       const idx =
         st.playIndex != null
           ? st.playIndex
           : Math.max(0, st.savedPlayIndex || 0)
-      connectClient.sendStateUpdate({
-        queue: serializeQueue(st.queue || []),
+      const payload = {
+        queue: serializeQueue(queue),
         playIndex: idx,
-        playing:
-          playingOverride !== null
-            ? playingOverride
-            : Boolean(audioInstance && !audioInstance.paused),
+        playing: isLocallyPlaying,
         position:
           posOverride !== null
             ? posOverride
@@ -573,7 +591,13 @@ const Player = () => {
               ? audioInstance.volume
               : 1,
         mode: st.mode || 'order',
-      })
+      }
+
+      if (isLocallyPlaying && !isCurrentActive) {
+        connectClient.claimActive(payload)
+      } else {
+        connectClient.sendStateUpdate(payload)
+      }
     },
     [authenticated, audioInstance],
   )
@@ -621,6 +645,7 @@ const Player = () => {
       applyPendingHandoff()
     }
 
+    let staleCheckTicks = 0
     const ticker = setInterval(() => {
       if (!audioInstance.paused && !isRemoteModeRef.current) {
         connectClient.sendProgressUpdate({
@@ -631,13 +656,32 @@ const Player = () => {
             0,
           playing: true,
         })
+        staleCheckTicks += 1
+        const { deviceId, activeDeviceId } = connectMetaRef.current
+        if (deviceId && activeDeviceId !== deviceId && staleCheckTicks >= 3) {
+          staleCheckTicks = 0
+          emitActiveState(true)
+        }
       }
     }, 1000)
+
+    const handleConnectSync = () => {
+      if (isRemoteModeRef.current) return
+      const hasQueue = (playerStateRef.current?.queue || []).length > 0
+      const isPlaying = Boolean(audioInstance && !audioInstance.paused)
+      if (isPlaying || (hasQueue && !connectMetaRef.current.activeDeviceId)) {
+        emitActiveState(isPlaying ? true : null)
+      }
+    }
+    const offOpen = connectClient.on('open', handleConnectSync)
+    const offRequestState = connectClient.on('requestState', handleConnectSync)
 
     return () => {
       audioInstance.removeEventListener('play', onPlayState)
       audioInstance.removeEventListener('pause', onPauseState)
       audioInstance.removeEventListener('loadedmetadata', applyPendingHandoff)
+      offOpen()
+      offRequestState()
       clearInterval(ticker)
     }
   }, [authenticated, isRemoteMode, audioInstance, emitActiveState])
