@@ -13,9 +13,6 @@ import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
-import android.media.AudioAttributes
-import android.media.AudioFocusRequest
-import android.media.AudioManager
 import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Binder
@@ -71,10 +68,8 @@ class PlaybackService : Service() {
 
     private lateinit var mediaSession: MediaSessionCompat
     private lateinit var notificationManager: NotificationManager
-    private lateinit var audioManager: AudioManager
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
-    private var audioFocusRequest: AudioFocusRequest? = null
 
     private var webViewContext: MutableContextWrapper? = null
     private var webView: WebView? = null
@@ -93,37 +88,10 @@ class PlaybackService : Service() {
     private var currentPlaying = false
     private var currentPositionMs = 0L
     private var currentDurationMs = 0L
-    private var hasAudioFocus = false
-    private var pausedByTransientLoss = false
-
-    private val audioFocusListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
-        when (focusChange) {
-            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
-                if (currentPlaying) {
-                    pausedByTransientLoss = true
-                    dispatchWebAction("pause", null)
-                }
-            }
-            AudioManager.AUDIOFOCUS_GAIN -> {
-                if (pausedByTransientLoss) {
-                    pausedByTransientLoss = false
-                    dispatchWebAction("play", null)
-                }
-            }
-            AudioManager.AUDIOFOCUS_LOSS -> {
-                pausedByTransientLoss = false
-                hasAudioFocus = false
-                if (currentPlaying) {
-                    dispatchWebAction("pause", null)
-                }
-            }
-        }
-    }
 
     override fun onCreate() {
         super.onCreate()
         notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
         defaultArtwork = try {
             BitmapFactory.decodeResource(resources, R.mipmap.ic_launcher)
         } catch (_: Throwable) {
@@ -146,7 +114,6 @@ class PlaybackService : Service() {
                 dispatchWebAction("pause", null)
                 currentPlaying = false
                 releaseWakeLocks()
-                abandonFocus()
                 ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
                 stopSelf()
                 return START_NOT_STICKY
@@ -164,7 +131,6 @@ class PlaybackService : Service() {
     override fun onTaskRemoved(rootIntent: Intent?) {
         if (!currentPlaying) {
             releaseWakeLocks()
-            abandonFocus()
             ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
             stopSelf()
         }
@@ -175,7 +141,6 @@ class PlaybackService : Service() {
         mainHandler.removeCallbacksAndMessages(null)
         artExecutor.shutdownNow()
         releaseWakeLocks()
-        abandonFocus()
         try {
             mediaSession.isActive = false
             mediaSession.release()
@@ -333,45 +298,6 @@ class PlaybackService : Service() {
         }
     }
 
-    private fun requestFocusIfNeeded() {
-        if (hasAudioFocus) return
-        val result = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val attrs = AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_MEDIA)
-                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                .build()
-            val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-                .setAudioAttributes(attrs)
-                .setAcceptsDelayedFocusGain(true)
-                .setOnAudioFocusChangeListener(audioFocusListener)
-                .build()
-            audioFocusRequest = req
-            audioManager.requestAudioFocus(req)
-        } else {
-            @Suppress("DEPRECATION")
-            audioManager.requestAudioFocus(
-                audioFocusListener,
-                AudioManager.STREAM_MUSIC,
-                AudioManager.AUDIOFOCUS_GAIN
-            )
-        }
-        hasAudioFocus = result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
-    }
-
-    private fun abandonFocus() {
-        if (!hasAudioFocus) return
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                audioFocusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
-            } else {
-                @Suppress("DEPRECATION")
-                audioManager.abandonAudioFocus(audioFocusListener)
-            }
-        } catch (_: Throwable) {
-        }
-        hasAudioFocus = false
-    }
-
     private fun initMediaSession() {
         val pendingActivity = PendingIntent.getActivity(
             this,
@@ -502,10 +428,6 @@ class PlaybackService : Service() {
                     currentDurationMs = (durSec.coerceAtLeast(0.0) * 1000.0).toLong()
 
                     acquireWakeLocks()
-                    if (playing) {
-                        pausedByTransientLoss = false
-                        requestFocusIfNeeded()
-                    }
 
                     if (coverUrl.isNotBlank() && coverUrl != currentCoverUrl) {
                         currentCoverUrl = coverUrl
