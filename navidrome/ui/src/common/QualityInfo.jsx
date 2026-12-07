@@ -10,9 +10,27 @@ const llFormats = new Set(config.losslessFormats.split(','))
 const placeholder = 'N/A'
 
 const useStyle = makeStyles(
-  (theme) => ({
+  () => ({
     chip: {
-      transform: 'scale(0.8)',
+      height: 22,
+      borderRadius: 6,
+      backgroundColor: 'rgba(255, 255, 255, 0.05)',
+      border: '1px solid rgba(255, 255, 255, 0.1)',
+      backdropFilter: 'blur(8px)',
+      color: '#D4D4D8',
+      fontFamily: '"Spline Sans Mono", monospace',
+      fontSize: '0.68rem',
+      fontWeight: 600,
+      letterSpacing: '0.03em',
+      '& .MuiChip-label': {
+        paddingLeft: 8,
+        paddingRight: 8,
+      },
+    },
+    chipLossless: {
+      backgroundColor: 'rgba(255, 102, 0, 0.12)',
+      borderColor: 'rgba(255, 102, 0, 0.35)',
+      color: '#FF8C56',
     },
   }),
   {
@@ -70,9 +88,15 @@ export const QualityInfo = ({
     return ''
   }, [gainMode, preAmp, rgAlbumGain, rgAlbumPeak, rgTrackGain, rgTrackPeak])
 
+  const isLossless = Boolean(suffix && llFormats.has(suffix))
+
   return (
     <Chip
-      className={clsx(classes.chip, className)}
+      className={clsx(
+        classes.chip,
+        isLossless && classes.chipLossless,
+        className,
+      )}
       variant="outlined"
       size={size}
       label={`${info}${extra}`}

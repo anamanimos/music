@@ -45,6 +45,15 @@ const useStyles = makeStyles(
       transition: theme.transitions.create('margin-top'),
       position: 'relative',
       flex: '1 1 auto',
+      background:
+        'linear-gradient(165deg, rgba(28, 28, 32, 0.72) 0%, rgba(15, 15, 18, 0.85) 100%) !important',
+      backdropFilter: 'blur(22px) saturate(145%)',
+      WebkitBackdropFilter: 'blur(22px) saturate(145%)',
+      border: '1px solid rgba(255, 255, 255, 0.08)',
+      borderRadius: 16,
+      boxShadow:
+        '0 24px 60px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.08)',
+      overflow: 'hidden',
       [theme.breakpoints.down('xs')]: {
         boxShadow: 'none',
       },
@@ -147,7 +156,13 @@ const PlaylistSongs = ({ playlistId, readOnly, actions, ...props }) => {
   const toggleableFields = useMemo(() => {
     return {
       trackNumber: isDesktop && <TextField source="id" label={'#'} />,
-      title: <SongTitleField source="title" showTrackNumbers={false} />,
+      title: (
+        <SongTitleField
+          source="title"
+          showTrackNumbers={false}
+          showCoverArt
+        />
+      ),
       album: isDesktop && <AlbumLinkField source="album" />,
       artist: isDesktop && <ArtistLinkField source="artist" />,
       albumArtist: isDesktop && <ArtistLinkField source="albumArtist" />,

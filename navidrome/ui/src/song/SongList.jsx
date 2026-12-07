@@ -39,7 +39,60 @@ import { SongBulkActions, QualityInfo, useSelectedFields } from '../common'
 import config from '../config'
 import ExpandInfoDialog from '../dialogs/ExpandInfoDialog'
 
-const useStyles = makeStyles({
+const useStyles = makeStyles((theme) => ({
+  listRoot: {
+    background:
+      'radial-gradient(ellipse 75% 240px at 18% 0%, rgba(255, 102, 0, 0.12), transparent 68%), radial-gradient(ellipse 55% 220px at 85% 5%, rgba(250, 204, 21, 0.05), transparent 68%)',
+    borderRadius: 20,
+    '& .RaFilter-form .MuiOutlinedInput-root': {
+      borderRadius: 9999,
+      backgroundColor: 'rgba(26, 26, 30, 0.65)',
+      backdropFilter: 'blur(12px)',
+      WebkitBackdropFilter: 'blur(12px)',
+      boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.07)',
+    },
+    '& .RaFilter-form .MuiOutlinedInput-notchedOutline': {
+      borderColor: 'rgba(255, 255, 255, 0.1)',
+    },
+  },
+  glassCard: {
+    background:
+      'linear-gradient(165deg, rgba(28, 28, 32, 0.72) 0%, rgba(15, 15, 18, 0.85) 100%) !important',
+    backdropFilter: 'blur(22px) saturate(145%)',
+    WebkitBackdropFilter: 'blur(22px) saturate(145%)',
+    border: '1px solid rgba(255, 255, 255, 0.08)',
+    borderRadius: 16,
+    boxShadow:
+      '0 24px 60px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.08)',
+    overflow: 'hidden',
+    '& .MuiTablePagination-toolbar': {
+      borderTop: '1px solid rgba(255, 255, 255, 0.06)',
+      backgroundColor: 'rgba(255, 255, 255, 0.025)',
+    },
+    [theme.breakpoints.down('xs')]: {
+      background: 'transparent !important',
+      backdropFilter: 'none',
+      WebkitBackdropFilter: 'none',
+      border: 'none',
+      boxShadow: 'none',
+      borderRadius: 14,
+      overflow: 'visible',
+    },
+  },
+  glassActions: {
+    gap: 6,
+    '& .MuiButton-root': {
+      borderRadius: 9999,
+      backgroundColor: 'rgba(255, 255, 255, 0.04)',
+      border: '1px solid rgba(255, 255, 255, 0.08)',
+      backdropFilter: 'blur(12px)',
+      padding: '6px 14px',
+      '&:hover': {
+        backgroundColor: 'rgba(255, 102, 0, 0.14)',
+        borderColor: 'rgba(255, 102, 0, 0.4)',
+      },
+    },
+  },
   contextHeader: {
     marginLeft: '3px',
     marginTop: '-2px',
@@ -65,7 +118,7 @@ const useStyles = makeStyles({
     margin: 0,
     height: '24px',
   },
-})
+}))
 
 const SongFilter = (props) => {
   const classes = useStyles()
@@ -217,6 +270,11 @@ const SongList = (props) => {
     <>
       <List
         {...props}
+        classes={{
+          root: classes.listRoot,
+          content: classes.glassCard,
+          actions: classes.glassActions,
+        }}
         sort={{ field: 'title', order: 'ASC' }}
         exporter={false}
         bulkActionButtons={<SongBulkActions />}
@@ -236,7 +294,11 @@ const SongList = (props) => {
             contextAlwaysVisible={!isDesktop}
             classes={{ row: classes.row }}
           >
-            <SongTitleField source="title" showTrackNumbers={false} />
+            <SongTitleField
+              source="title"
+              showTrackNumbers={false}
+              showCoverArt
+            />
             {columns}
             <SongContextMenu
               source={'starred_at'}

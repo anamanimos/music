@@ -421,6 +421,21 @@ export default {
         background: 'linear-gradient(180deg, rgba(36, 36, 36, 0.85), #0A0A0A) !important',
       },
     },
+    MuiRating: {
+      root: {
+        color: '#FACC15',
+      },
+      iconFilled: {
+        color: '#FACC15',
+        filter: 'drop-shadow(0 0 6px rgba(250, 204, 21, 0.35))',
+      },
+      iconHover: {
+        color: '#FDE047',
+      },
+      iconEmpty: {
+        color: 'rgba(163, 163, 163, 0.38)',
+      },
+    },
   },
   player: {
     theme: 'dark',

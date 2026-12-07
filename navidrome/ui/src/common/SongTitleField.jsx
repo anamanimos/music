@@ -4,12 +4,53 @@ import PropTypes from 'prop-types'
 import { useSelector } from 'react-redux'
 import { FunctionField } from 'react-admin'
 import { useTheme } from '@material-ui/core/styles'
+import subsonic from '../subsonic'
 import PlayingLight from '../icons/playing-light.gif'
 import PlayingDark from '../icons/playing-dark.gif'
 import PausedLight from '../icons/paused-light.png'
 import PausedDark from '../icons/paused-dark.png'
 
-const useStyles = makeStyles({
+const useStyles = makeStyles((theme) => ({
+  rowWrap: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 12,
+    minWidth: 0,
+  },
+  thumbBox: {
+    position: 'relative',
+    width: 40,
+    height: 40,
+    borderRadius: 8,
+    overflow: 'hidden',
+    flexShrink: 0,
+    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+    border: '1px solid rgba(255, 255, 255, 0.1)',
+    boxShadow: '0 4px 12px rgba(0, 0, 0, 0.35)',
+  },
+  thumbBoxPlaying: {
+    border: '1px solid rgba(255, 102, 0, 0.75)',
+    boxShadow: '0 0 14px rgba(255, 102, 0, 0.28)',
+  },
+  thumbImg: {
+    width: '100%',
+    height: '100%',
+    objectFit: 'cover',
+    display: 'block',
+  },
+  thumbOverlay: {
+    position: 'absolute',
+    inset: 0,
+    backgroundColor: 'rgba(10, 10, 10, 0.58)',
+    backdropFilter: 'blur(2px)',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  thumbPlayIcon: {
+    width: 22,
+    height: 22,
+  },
   icon: {
     width: '32px',
     height: '32px',
@@ -20,13 +61,23 @@ const useStyles = makeStyles({
   },
   text: {
     verticalAlign: 'text-top',
+    fontWeight: 600,
+    color: theme.palette.text.primary,
+  },
+  textPlaying: {
+    color: '#FF6600',
   },
   subtitle: {
-    opacity: 0.5,
+    opacity: 0.55,
+    fontWeight: 400,
   },
-})
+}))
 
-export const SongTitleField = ({ showTrackNumbers, ...props }) => {
+export const SongTitleField = ({
+  showTrackNumbers,
+  showCoverArt,
+  ...props
+}) => {
   const theme = useTheme()
   const classes = useStyles()
   const { record } = props
@@ -54,19 +105,53 @@ export const SongTitleField = ({ showTrackNumbers, ...props }) => {
     return name
   }
 
-  const Icon = () => {
-    let icon
-    if (paused) {
-      icon = theme.palette.type === 'light' ? PausedLight : PausedDark
-    } else {
-      icon = theme.palette.type === 'light' ? PlayingLight : PlayingDark
-    }
+  const statusSrc = paused
+    ? theme.palette.type === 'light'
+      ? PausedLight
+      : PausedDark
+    : theme.palette.type === 'light'
+      ? PlayingLight
+      : PlayingDark
+
+  const Icon = () => (
+    <img
+      src={statusSrc}
+      className={classes.icon}
+      alt={paused ? 'paused' : 'playing'}
+    />
+  )
+
+  if (showCoverArt) {
     return (
-      <img
-        src={icon}
-        className={classes.icon}
-        alt={paused ? 'paused' : 'playing'}
-      />
+      <div className={classes.rowWrap}>
+        <div
+          className={`${classes.thumbBox} ${
+            isCurrent ? classes.thumbBoxPlaying : ''
+          }`}
+        >
+          <img
+            src={subsonic.getCoverArtUrl(record, 96)}
+            alt=""
+            className={classes.thumbImg}
+            loading="lazy"
+          />
+          {isCurrent && (
+            <div className={classes.thumbOverlay}>
+              <img
+                src={statusSrc}
+                className={classes.thumbPlayIcon}
+                alt={paused ? 'paused' : 'playing'}
+              />
+            </div>
+          )}
+        </div>
+        <FunctionField
+          {...props}
+          source="title"
+          render={trackName}
+          className={`${classes.text} ${isCurrent ? classes.textPlaying : ''}`}
+        />
+      </div>
     )
   }
 
@@ -77,7 +162,7 @@ export const SongTitleField = ({ showTrackNumbers, ...props }) => {
         {...props}
         source="title"
         render={trackName}
-        className={classes.text}
+        className={`${classes.text} ${isCurrent ? classes.textPlaying : ''}`}
       />
     </>
   )
@@ -86,9 +171,11 @@ export const SongTitleField = ({ showTrackNumbers, ...props }) => {
 SongTitleField.propTypes = {
   record: PropTypes.object,
   showTrackNumbers: PropTypes.bool,
+  showCoverArt: PropTypes.bool,
 }
 
 SongTitleField.defaultProps = {
   record: {},
   showTrackNumbers: false,
+  showCoverArt: false,
 }

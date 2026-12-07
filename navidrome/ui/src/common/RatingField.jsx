@@ -12,8 +12,18 @@ import { useRecordContext } from 'react-admin'
 
 const useStyles = makeStyles({
   rating: {
-    color: (props) => props.color,
+    color: (props) => props.color || '#FACC15',
     visibility: (props) => (props.visible === false ? 'hidden' : 'inherit'),
+    '& .MuiRating-iconFilled': {
+      color: '#FACC15',
+      filter: 'drop-shadow(0 0 5px rgba(250, 204, 21, 0.35))',
+    },
+    '& .MuiRating-iconHover': {
+      color: '#FDE047',
+    },
+    '& .MuiRating-iconEmpty': {
+      color: 'rgba(163, 163, 163, 0.42)',
+    },
   },
   show: {
     visibility: 'visible !important',
@@ -83,5 +93,5 @@ RatingField.propTypes = {
 RatingField.defaultProps = {
   visible: true,
   size: 'small',
-  color: 'inherit',
+  color: '#FACC15',
 }

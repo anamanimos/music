@@ -5,7 +5,7 @@ import React, {
   useState,
   forwardRef,
 } from 'react'
-import { useDispatch } from 'react-redux'
+import { useDispatch, useSelector } from 'react-redux'
 import {
   Datagrid,
   PureDatagridBody,
@@ -54,23 +54,54 @@ const useStyles = makeStyles({
   },
   row: {
     cursor: 'pointer',
+    transition: 'background-color 140ms ease',
     '&:hover': {
+      backgroundColor: 'rgba(255, 255, 255, 0.055) !important',
       '& $contextMenu': {
         visibility: 'visible',
       },
     },
+  },
+  playingRow: {
+    background:
+      'linear-gradient(90deg, rgba(255, 102, 0, 0.14) 0%, rgba(255, 102, 0, 0.03) 65%, transparent 100%) !important',
+    boxShadow: 'inset 3px 0 0 #FF6600',
   },
   missingRow: {
     cursor: 'inherit',
     opacity: 0.3,
   },
   headerStyle: {
+    backgroundColor: 'transparent',
     '& thead': {
-      boxShadow: '0px 3px 3px rgba(0, 0, 0, 0.15)',
+      backgroundColor: 'rgba(255, 255, 255, 0.03)',
+      backdropFilter: 'blur(12px)',
+      WebkitBackdropFilter: 'blur(12px)',
     },
     '& th': {
-      fontWeight: 'bold',
-      padding: '15px',
+      fontFamily: '"Instrument Sans", sans-serif',
+      fontWeight: 700,
+      fontSize: '0.72rem',
+      letterSpacing: '0.07em',
+      textTransform: 'uppercase',
+      color: '#A3A3A3',
+      padding: '13px 16px',
+      borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
+      backgroundColor: 'transparent',
+    },
+    '& tbody td': {
+      padding: '10px 16px',
+      borderBottom: '1px solid rgba(255, 255, 255, 0.05)',
+      fontSize: '0.875rem',
+    },
+    '& tbody td a': {
+      color: '#B8B8C2',
+      textDecoration: 'none',
+      transition: 'color 120ms ease',
+      '&:hover': {
+        color: '#FF6600',
+        textDecoration: 'underline',
+      },
     },
   },
   contextMenu: {
@@ -194,6 +225,7 @@ export const SongDatagridRow = ({
   ...rest
 }) => {
   const classes = useStyles()
+  const currentTrackId = useSelector((state) => state?.player?.current?.trackId)
   const fields = React.Children.toArray(children).filter((c) =>
     isValidElement(c),
   )
@@ -228,10 +260,15 @@ export const SongDatagridRow = ({
   }
 
   const rowClick = record.missing ? undefined : rest.rowClick
+  const isPlayingRow = Boolean(
+    currentTrackId &&
+      (currentTrackId === record.id || currentTrackId === record.mediaFileId),
+  )
 
   const computedClasses = clsx(
     className,
     classes.row,
+    isPlayingRow && classes.playingRow,
     record.missing && classes.missingRow,
   )
   const childCount = fields.length
