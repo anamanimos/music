@@ -224,15 +224,16 @@ class MainActivity : AppCompatActivity() {
 
     private fun promptMiuiBatteryGuideIfNeeded() {
         val prefs = getSharedPreferences("sevencols_prefs", Context.MODE_PRIVATE)
-        if (prefs.getBoolean("miui_battery_guide_v2", false)) return
-        prefs.edit().putBoolean("miui_battery_guide_v2", true).apply()
+        if (prefs.getBoolean("miui_battery_guide_v3", false)) return
+        prefs.edit().putBoolean("miui_battery_guide_v3", true).apply()
 
         AlertDialog.Builder(this)
             .setTitle("Pengaturan Baterai HP Xiaomi / Redmi")
             .setMessage(
-                "Agar lagu tidak berhenti setelah ~2 lagu saat layar mati di MIUI:\n\n" +
-                    "1. Pilih 'Penghemat baterai' → 'Tidak ada pembatasan'\n" +
-                    "2. Aktifkan 'Mulai otomatis' (Autostart) jika tersedia"
+                "Agar lagu & pemutar tidak dimatikan MIUI di latar belakang:\n\n" +
+                    "1. Penghemat baterai → pilih 'Tidak ada pembatasan'\n" +
+                    "2. Aktifkan 'Mulai otomatis' (Autostart)\n" +
+                    "3. Kunci (ikon gembok) aplikasi di Recent Apps"
             )
             .setPositiveButton("Buka Pengaturan") { _, _ ->
                 openMiuiBatterySettings()

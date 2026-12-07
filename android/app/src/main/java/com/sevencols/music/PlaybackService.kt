@@ -29,6 +29,7 @@ import android.support.v4.media.session.PlaybackStateCompat
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -233,6 +234,33 @@ class PlaybackService : Service() {
                     super.onPageFinished(view, url)
                     CookieManager.getInstance().flush()
                 }
+
+                override fun onRenderProcessGone(
+                    view: WebView?,
+                    detail: RenderProcessGoneDetail?
+                ): Boolean {
+                    mainHandler.post {
+                        val oldParent = webView?.parent as? ViewGroup
+                        try {
+                            oldParent?.removeView(webView)
+                            webView?.destroy()
+                        } catch (_: Throwable) {
+                        }
+                        webView = null
+                        val ctx = webViewContext?.baseContext ?: applicationContext
+                        val recovered = getOrCreateWebView(ctx)
+                        if (oldParent != null && recovered.parent == null) {
+                            oldParent.addView(
+                                recovered,
+                                ViewGroup.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    ViewGroup.LayoutParams.MATCH_PARENT
+                                )
+                            )
+                        }
+                    }
+                    return true
+                }
             }
 
             webChromeClient = object : WebChromeClient() {
@@ -262,6 +290,12 @@ class PlaybackService : Service() {
         }
 
         wv.loadUrl(START_URL)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            try {
+                wv.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
+            } catch (_: Throwable) {
+            }
+        }
         webView = wv
         return wv
     }
