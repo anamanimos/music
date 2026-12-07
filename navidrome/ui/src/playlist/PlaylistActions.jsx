@@ -1,7 +1,6 @@
 import React from 'react'
 import { useDispatch } from 'react-redux'
 import {
-  Button,
   sanitizeListRestProps,
   TopToolbar,
   useTranslate,
@@ -9,7 +8,13 @@ import {
   useNotify,
 } from 'react-admin'
 import { useDirectDataProvider } from '../dataProvider'
-import { useMediaQuery, makeStyles } from '@material-ui/core'
+import {
+  Button,
+  IconButton,
+  Tooltip,
+  useMediaQuery,
+  makeStyles,
+} from '@material-ui/core'
 import PlayArrowIcon from '@material-ui/icons/PlayArrow'
 import ShuffleIcon from '@material-ui/icons/Shuffle'
 import CloudDownloadOutlinedIcon from '@material-ui/icons/CloudDownloadOutlined'
@@ -31,9 +36,77 @@ import { formatBytes } from '../utils'
 import config from '../config'
 import { ToggleFieldsMenu } from '../common'
 
-const useStyles = makeStyles({
-  toolbar: { display: 'flex', justifyContent: 'space-between', width: '100%' },
-})
+const useStyles = makeStyles((theme) => ({
+  rootToolbar: {
+    padding: 0,
+    minHeight: 'auto',
+    width: '100%',
+  },
+  toolbar: {
+    display: 'flex',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 10,
+    width: '100%',
+    flexWrap: 'wrap',
+  },
+  actionRow: {
+    display: 'flex',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  playButton: {
+    height: 40,
+    padding: '0 18px',
+    borderRadius: 9999,
+    backgroundColor: '#FF6600',
+    color: '#0A0A0A',
+    fontFamily: '"Plus Jakarta Sans", sans-serif',
+    fontWeight: 700,
+    fontSize: 13,
+    textTransform: 'none',
+    boxShadow: '0 8px 22px rgba(255, 102, 0, 0.32)',
+    '&:hover': {
+      backgroundColor: '#FF8533',
+    },
+  },
+  glassBtn: {
+    height: 38,
+    padding: '0 14px',
+    borderRadius: 9999,
+    backgroundColor: 'rgba(255, 255, 255, 0.06)',
+    border: '1px solid rgba(255, 255, 255, 0.1)',
+    backdropFilter: 'blur(12px)',
+    WebkitBackdropFilter: 'blur(12px)',
+    color: '#FFFFFF',
+    fontFamily: '"Plus Jakarta Sans", sans-serif',
+    fontWeight: 600,
+    fontSize: 13,
+    textTransform: 'none',
+    '& svg': {
+      color: '#FF6600',
+    },
+    '&:hover': {
+      backgroundColor: 'rgba(255, 102, 0, 0.14)',
+      borderColor: 'rgba(255, 102, 0, 0.35)',
+    },
+  },
+  glassIconBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 9999,
+    backgroundColor: 'rgba(255, 255, 255, 0.06)',
+    border: '1px solid rgba(255, 255, 255, 0.1)',
+    backdropFilter: 'blur(12px)',
+    WebkitBackdropFilter: 'blur(12px)',
+    color: '#FF6600',
+    '&:hover': {
+      backgroundColor: 'rgba(255, 102, 0, 0.14)',
+      borderColor: 'rgba(255, 102, 0, 0.35)',
+    },
+  },
+}))
 
 const PlaylistActions = ({ className, ids, data, record, ...rest }) => {
   const dispatch = useDispatch()
@@ -111,55 +184,82 @@ const PlaylistActions = ({ className, ids, data, record, ...rest }) => {
   )
 
   return (
-    <TopToolbar className={className} {...sanitizeListRestProps(rest)}>
+    <TopToolbar
+      className={`${classes.rootToolbar} ${className || ''}`}
+      {...sanitizeListRestProps(rest)}
+    >
       <div className={classes.toolbar}>
-        <div>
+        <div className={classes.actionRow}>
           <Button
+            variant="contained"
+            disableElevation
             onClick={handlePlay}
-            label={translate('resources.album.actions.playAll')}
+            startIcon={<PlayArrowIcon />}
+            className={classes.playButton}
           >
-            <PlayArrowIcon />
+            {translate('resources.album.actions.playAll')}
           </Button>
           <Button
             onClick={handleShuffle}
-            label={translate('resources.album.actions.shuffle')}
+            startIcon={<ShuffleIcon />}
+            className={classes.glassBtn}
           >
-            <ShuffleIcon />
+            {translate('resources.album.actions.shuffle')}
           </Button>
-          <Button
-            onClick={handlePlayNext}
-            label={translate('resources.album.actions.playNext')}
-          >
-            <RiPlayList2Fill />
-          </Button>
-          <Button
-            onClick={handlePlayLater}
-            label={translate('resources.album.actions.addToQueue')}
-          >
-            <RiPlayListAddFill />
-          </Button>
+          <Tooltip title={translate('resources.album.actions.playNext')}>
+            <IconButton
+              aria-label={translate('resources.album.actions.playNext')}
+              onClick={handlePlayNext}
+              className={classes.glassIconBtn}
+            >
+              <RiPlayList2Fill size={18} />
+            </IconButton>
+          </Tooltip>
+          <Tooltip title={translate('resources.album.actions.addToQueue')}>
+            <IconButton
+              aria-label={translate('resources.album.actions.addToQueue')}
+              onClick={handlePlayLater}
+              className={classes.glassIconBtn}
+            >
+              <RiPlayListAddFill size={18} />
+            </IconButton>
+          </Tooltip>
           {config.enableSharing && (
-            <Button onClick={handleShare} label={translate('ra.action.share')}>
-              <ShareIcon />
-            </Button>
+            <Tooltip title={translate('ra.action.share')}>
+              <IconButton
+                aria-label={translate('ra.action.share')}
+                onClick={handleShare}
+                className={classes.glassIconBtn}
+              >
+                <ShareIcon fontSize="small" />
+              </IconButton>
+            </Tooltip>
           )}
           {config.enableDownloads && (
-            <Button
-              onClick={handleDownload}
-              label={
+            <Tooltip
+              title={
                 translate('ra.action.download') +
                 (isDesktop ? ` (${formatBytes(record.size)})` : '')
               }
             >
-              <CloudDownloadOutlinedIcon />
-            </Button>
+              <IconButton
+                aria-label={translate('ra.action.download')}
+                onClick={handleDownload}
+                className={classes.glassIconBtn}
+              >
+                <CloudDownloadOutlinedIcon fontSize="small" />
+              </IconButton>
+            </Tooltip>
           )}
-          <Button
-            onClick={handleExport}
-            label={translate('resources.playlist.actions.export')}
-          >
-            <QueueMusicIcon />
-          </Button>
+          <Tooltip title={translate('resources.playlist.actions.export')}>
+            <IconButton
+              aria-label={translate('resources.playlist.actions.export')}
+              onClick={handleExport}
+              className={classes.glassIconBtn}
+            >
+              <QueueMusicIcon fontSize="small" />
+            </IconButton>
+          </Tooltip>
         </div>
         <div>{isNotSmall && <ToggleFieldsMenu resource="playlistTrack" />}</div>
       </div>

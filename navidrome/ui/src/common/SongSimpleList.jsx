@@ -163,6 +163,9 @@ export const SongSimpleList = ({
   onToggleItem,
   selectedIds,
   total,
+  onRowClick,
+  onAddToPlaylist,
+  showLove = false,
   ...rest
 }) => {
   const dispatch = useDispatch()
@@ -192,7 +195,11 @@ export const SongSimpleList = ({
               className={`${classes.row} ${
                 isPlaying ? classes.rowPlaying : ''
               }`}
-              onClick={() => dispatch(setTrack(record))}
+              onClick={() =>
+                onRowClick
+                  ? onRowClick(id, record)
+                  : dispatch(setTrack(record))
+              }
             >
               <div
                 className={`${classes.thumbBox} ${
@@ -247,7 +254,12 @@ export const SongSimpleList = ({
                 className={classes.actions}
                 onClick={(e) => e.stopPropagation()}
               >
-                <SongContextMenu record={record} visible={true} />
+                <SongContextMenu
+                  record={record}
+                  visible={true}
+                  showLove={showLove}
+                  onAddToPlaylist={onAddToPlaylist}
+                />
               </div>
             </div>
           )

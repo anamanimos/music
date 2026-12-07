@@ -90,8 +90,9 @@ const getCoverArtUrl = (record, size, square) => {
   }
 
   // TODO Move this logic to server
-  if (record.album) {
-    return baseUrl(url('getCoverArt', 'mf-' + record.id + suffix, options))
+  if (record.mediaFileId || record.album || record.title) {
+    const songId = record.mediaFileId || record.id
+    return baseUrl(url('getCoverArt', 'mf-' + songId + suffix, options))
   } else if (record.albumArtist) {
     return baseUrl(url('getCoverArt', 'al-' + record.id + suffix, options))
   } else if (record.sync !== undefined) {

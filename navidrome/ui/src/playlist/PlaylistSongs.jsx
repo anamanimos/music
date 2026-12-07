@@ -21,6 +21,7 @@ import {
   SongContextMenu,
   SongDatagrid,
   SongTitleField,
+  SongSimpleList,
   QualityInfo,
   useSelectedFields,
   useResourceRefresh,
@@ -71,6 +72,8 @@ const useStyles = makeStyles(
     noResults: { padding: 20 },
     toolbar: {
       justifyContent: 'flex-start',
+      padding: '0 0 10px',
+      minHeight: 'auto',
     },
     row: {
       '&:hover': {
@@ -101,8 +104,9 @@ const ReorderableList = ({ readOnly, children, ...rest }) => {
 
 const PlaylistSongs = ({ playlistId, readOnly, actions, ...props }) => {
   const listContext = useListContext()
-  const { data, ids, selectedIds, onUnselectItems, refetch, setPage } =
+  const { data, ids, selectedIds, total, perPage, onUnselectItems, refetch, setPage } =
     listContext
+  const isXsmall = useMediaQuery((theme) => theme.breakpoints.down('xs'))
   const isDesktop = useMediaQuery((theme) => theme.breakpoints.up('md'))
   const classes = useStyles({ isDesktop })
   const dispatch = useDispatch()
@@ -220,43 +224,52 @@ const PlaylistSongs = ({ playlistId, readOnly, actions, ...props }) => {
         actions={actions}
       />
       <div className={classes.main}>
-        <Card
-          className={clsx(classes.content, {
-            [classes.bulkActionsDisplayed]: selectedIds.length > 0,
-          })}
-          key={version}
-        >
-          <BulkActionsToolbar>
-            <PlaylistSongBulkActions
-              playlistId={playlistId}
-              onUnselectItems={onUnselectItems}
-              readOnly={readOnly}
-            />
-          </BulkActionsToolbar>
-          <ReorderableList
-            readOnly={readOnly}
-            onDragEnd={handleDragEnd}
-            nodeSelector={'tr'}
+        {isXsmall ? (
+          <SongSimpleList
+            {...listContext}
+            onRowClick={(id) => dispatch(playTracks(data, ids, id))}
+            onAddToPlaylist={onAddToPlaylist}
+            showLove={true}
+          />
+        ) : (
+          <Card
+            className={clsx(classes.content, {
+              [classes.bulkActionsDisplayed]: selectedIds.length > 0,
+            })}
+            key={version}
           >
-            <SongDatagrid
-              rowClick={(id) => dispatch(playTracks(data, ids, id))}
-              {...listContext}
-              hasBulkActions={!readOnly}
-              contextAlwaysVisible={!isDesktop}
-              classes={{ row: classes.row }}
-            >
-              {columns}
-              <SongContextMenu
-                onAddToPlaylist={onAddToPlaylist}
-                showLove={true}
-                className={classes.contextMenu}
+            <BulkActionsToolbar>
+              <PlaylistSongBulkActions
+                playlistId={playlistId}
+                onUnselectItems={onUnselectItems}
+                readOnly={readOnly}
               />
-            </SongDatagrid>
-          </ReorderableList>
-        </Card>
+            </BulkActionsToolbar>
+            <ReorderableList
+              readOnly={readOnly}
+              onDragEnd={handleDragEnd}
+              nodeSelector={'tr'}
+            >
+              <SongDatagrid
+                rowClick={(id) => dispatch(playTracks(data, ids, id))}
+                {...listContext}
+                hasBulkActions={!readOnly}
+                contextAlwaysVisible={!isDesktop}
+                classes={{ row: classes.row }}
+              >
+                {columns}
+                <SongContextMenu
+                  onAddToPlaylist={onAddToPlaylist}
+                  showLove={true}
+                  className={classes.contextMenu}
+                />
+              </SongDatagrid>
+            </ReorderableList>
+          </Card>
+        )}
       </div>
       <ExpandInfoDialog content={<SongInfo />} />
-      {React.cloneElement(props.pagination, listContext)}
+      {total > perPage && React.cloneElement(props.pagination, listContext)}
     </>
   )
 }

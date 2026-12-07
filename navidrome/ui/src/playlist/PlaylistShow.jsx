@@ -22,6 +22,13 @@ const playlistTrackPerPageOptions = [100, 250, 500]
 
 const useStyles = makeStyles(
   (theme) => ({
+    container: {
+      display: 'flex',
+      flexDirection: 'column',
+      gap: 14,
+      width: '100%',
+      minWidth: 0,
+    },
     playlistActions: {
       width: '100%',
     },
@@ -38,7 +45,7 @@ const PlaylistShowLayout = (props) => {
   useResourceRefresh('playlistTrack', 'song')
 
   return (
-    <>
+    <div className={classes.container}>
       {record && <RaTitle title={<Title subTitle={record.name} />} />}
       {record && <PlaylistDetails {...context} />}
       {record && (
@@ -72,7 +79,7 @@ const PlaylistShowLayout = (props) => {
           />
         </ReferenceManyField>
       )}
-    </>
+    </div>
   )
 }
 
