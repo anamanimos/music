@@ -44,35 +44,52 @@ const useStyles = makeStyles((theme) => ({
     width: '100%',
     maxWidth: '100%',
     minWidth: 0,
-    background:
-      'radial-gradient(ellipse 75% 240px at 18% 0%, rgba(255, 102, 0, 0.12), transparent 68%), radial-gradient(ellipse 55% 220px at 85% 5%, rgba(250, 204, 21, 0.05), transparent 68%)',
-    borderRadius: 20,
+    backgroundColor: 'transparent',
     '& .RaList-main': {
       minWidth: 0,
       width: '100%',
       maxWidth: '100%',
     },
+    '& .RaListToolbar-toolbar': {
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 10,
+      minHeight: 44,
+      padding: '0 0 12px',
+    },
+    '& form': {
+      margin: 0,
+      minHeight: 'auto',
+      display: 'flex',
+      alignItems: 'center',
+      gap: 8,
+    },
+    '& form .MuiFormControl-root': {
+      margin: 0,
+    },
     '& .MuiOutlinedInput-root': {
+      height: 40,
       borderRadius: 9999,
-      backgroundColor: 'rgba(26, 26, 30, 0.65)',
-      backdropFilter: 'blur(12px)',
-      WebkitBackdropFilter: 'blur(12px)',
-      boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.07)',
+      backgroundColor: 'rgba(255, 255, 255, 0.055)',
+      backdropFilter: 'blur(14px)',
+      WebkitBackdropFilter: 'blur(14px)',
+      boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.08)',
+    },
+    '& .MuiOutlinedInput-input': {
+      paddingTop: 9,
+      paddingBottom: 9,
+      fontSize: 14,
     },
     '& .MuiOutlinedInput-notchedOutline': {
       borderColor: 'rgba(255, 255, 255, 0.1)',
     },
     [theme.breakpoints.down('xs')]: {
-      '& .RaList-actions': {
+      '& .RaListToolbar-toolbar': {
         alignItems: 'center',
         flexWrap: 'nowrap',
         gap: 8,
-        paddingBottom: 6,
-      },
-      '& .MuiToolbar-root': {
-        minHeight: 48,
-        paddingLeft: 0,
-        paddingRight: 0,
+        padding: '0 0 10px',
       },
       '& form': {
         flex: '1 1 0%',
@@ -89,7 +106,7 @@ const useStyles = makeStyles((theme) => ({
     maxWidth: '100%',
     boxSizing: 'border-box',
     background:
-      'linear-gradient(165deg, rgba(28, 28, 32, 0.72) 0%, rgba(15, 15, 18, 0.85) 100%) !important',
+      'radial-gradient(ellipse 80% 180px at 15% 0%, rgba(255, 102, 0, 0.11), transparent 70%), linear-gradient(165deg, rgba(28, 28, 32, 0.72) 0%, rgba(15, 15, 18, 0.85) 100%) !important',
     backdropFilter: 'blur(22px) saturate(145%)',
     WebkitBackdropFilter: 'blur(22px) saturate(145%)',
     border: '1px solid rgba(255, 255, 255, 0.08)',
@@ -121,15 +138,37 @@ const useStyles = makeStyles((theme) => ({
     },
   },
   glassActions: {
-    gap: 6,
+    display: 'flex',
+    alignItems: 'center',
+    gap: 8,
+    padding: 0,
+    minHeight: 'auto',
+    flexShrink: 0,
     '& .MuiButton-root': {
+      height: 40,
       borderRadius: 9999,
-      backgroundColor: 'rgba(255, 255, 255, 0.04)',
-      border: '1px solid rgba(255, 255, 255, 0.08)',
+      backgroundColor: 'rgba(255, 255, 255, 0.055)',
+      border: '1px solid rgba(255, 255, 255, 0.1)',
       backdropFilter: 'blur(12px)',
-      padding: '6px 14px',
+      WebkitBackdropFilter: 'blur(12px)',
+      padding: '0 16px',
       '&:hover': {
-        backgroundColor: 'rgba(255, 102, 0, 0.14)',
+        backgroundColor: 'rgba(255, 102, 0, 0.16)',
+        borderColor: 'rgba(255, 102, 0, 0.4)',
+      },
+    },
+    '& .MuiIconButton-root': {
+      width: 40,
+      height: 40,
+      borderRadius: 9999,
+      backgroundColor: 'rgba(255, 255, 255, 0.055)',
+      border: '1px solid rgba(255, 255, 255, 0.1)',
+      backdropFilter: 'blur(12px)',
+      WebkitBackdropFilter: 'blur(12px)',
+      color: '#FF6600',
+      flexShrink: 0,
+      '&:hover': {
+        backgroundColor: 'rgba(255, 102, 0, 0.16)',
         borderColor: 'rgba(255, 102, 0, 0.4)',
       },
     },
@@ -318,7 +357,7 @@ const SongList = (props) => {
         }}
         sort={{ field: 'title', order: 'ASC' }}
         exporter={false}
-        bulkActionButtons={<SongBulkActions />}
+        bulkActionButtons={isXsmall ? false : <SongBulkActions />}
         actions={<SongListActions />}
         filters={<SongFilter />}
         perPage={getStoredPerPage(

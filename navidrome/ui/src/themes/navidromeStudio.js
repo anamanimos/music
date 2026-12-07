@@ -352,6 +352,18 @@ export default {
         paddingRight: 0,
       },
     },
+    RaBulkActionsToolbar: {
+      toolbar: {
+        backgroundColor: 'rgba(255, 102, 0, 0.16)',
+        backdropFilter: 'blur(16px)',
+        WebkitBackdropFilter: 'blur(16px)',
+        borderBottom: '1px solid rgba(255, 102, 0, 0.35)',
+        color: '#FFFFFF',
+      },
+      collapsed: {
+        display: 'none',
+      },
+    },
     RaPaginationActions: {
       currentPageButton: {
         backgroundColor: STUDIO_TOKENS.primary,
