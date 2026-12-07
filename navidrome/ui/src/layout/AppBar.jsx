@@ -38,7 +38,6 @@ import ActivityPanel from './ActivityPanel'
 import NowPlayingPanel from './NowPlayingPanel'
 import DownloadQueueMenu from '../ysearch/DownloadQueueMenu'
 import AnnouncerMenu from './AnnouncerMenu'
-import DeviceConnectMenu from '../connect/DeviceConnectMenu'
 import { Dialogs } from '../dialogs/Dialogs'
 import { AboutDialog, QuickConnectDialog } from '../dialogs'
 import config from '../config'
@@ -113,6 +112,19 @@ const useStyles = makeStyles((theme) => ({
     alignItems: 'center',
     flex: 1,
     minWidth: 0,
+    [theme.breakpoints.down('xs')]: {
+      display: 'none',
+    },
+  },
+  mobileSearchBtn: {
+    display: 'none',
+    color: STUDIO_TOKENS.onSurfaceVariant,
+    [theme.breakpoints.down('xs')]: {
+      display: 'inline-flex',
+    },
+  },
+  mobileSearchBtnActive: {
+    color: STUDIO_TOKENS.primary,
   },
   searchIcon: {
     position: 'absolute',
@@ -332,7 +344,16 @@ const AppBar = ({ onToggleMobileMenu, showQueuePanel, onToggleQueuePanel }) => {
       </div>
 
       <div className={classes.rightGroup}>
-        <DeviceConnectMenu />
+        <IconButton
+          size="small"
+          aria-label="Search"
+          className={`${classes.mobileSearchBtn} ${
+            location.pathname === '/search' ? classes.mobileSearchBtnActive : ''
+          }`}
+          onClick={() => history.push('/search')}
+        >
+          <SearchIcon />
+        </IconButton>
         <AnnouncerMenu />
         <DownloadQueueMenu />
         {config.devActivityPanel &&

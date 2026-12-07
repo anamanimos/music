@@ -62,6 +62,8 @@ const stylesheet = `
   border-radius: 9999px !important;
   width: 40px !important;
   height: 40px !important;
+  flex: 0 0 40px !important;
+  padding: 0 !important;
   display: inline-flex !important;
   align-items: center !important;
   justify-content: center !important;
@@ -76,6 +78,9 @@ const stylesheet = `
 
 .react-jinke-music-player-main .music-player-panel .panel-content .player-content .play-btn svg {
   color: #0A0A0A !important;
+  font-size: 22px !important;
+  width: 22px !important;
+  height: 22px !important;
 }
 
 .react-jinke-music-player-main svg {
@@ -222,11 +227,14 @@ const stylesheet = `
   .react-jinke-music-player-main .music-player-panel .panel-content .player-content .play-btn {
     width: 36px !important;
     height: 36px !important;
+    flex: 0 0 36px !important;
     padding: 0 !important;
   }
 
   .react-jinke-music-player-main .music-player-panel .panel-content .player-content .play-btn svg {
     font-size: 20px !important;
+    width: 20px !important;
+    height: 20px !important;
   }
 
   .react-jinke-music-player-main .music-player-panel .panel-content .player-content .prev-audio svg,
