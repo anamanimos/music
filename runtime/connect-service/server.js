@@ -1,14 +1,165 @@
+const fs = require('fs')
+const path = require('path')
+const crypto = require('crypto')
 const http = require('http')
 const { URL } = require('url')
 const { WebSocketServer, WebSocket } = require('ws')
 
 const HOST = process.env.CONNECT_HOST || '127.0.0.1'
 const PORT = parseInt(process.env.CONNECT_PORT || '4537', 10)
+const NAVIDROME_URL = (process.env.NAVIDROME_URL || 'http://127.0.0.1:4533').replace(/\/+$/, '')
+const AUDIT_FILE = path.join(__dirname, 'devices-audit.json')
 const OFFLINE_GRACE_MS = 45000
 const REMOVE_AFTER_OFFLINE_MS = 90000
 const HEARTBEAT_INTERVAL_MS = 15000
+const DEVICE_ID_RE = /^[a-zA-Z0-9._:-]{8,80}$/
 
 const rooms = new Map()
+const tokenCache = new Map()
+const deviceAudit = new Map()
+let auditFlushTimer = null
+
+function loadDeviceAudit() {
+  try {
+    if (!fs.existsSync(AUDIT_FILE)) return
+    const parsed = JSON.parse(fs.readFileSync(AUDIT_FILE, 'utf8'))
+    if (Array.isArray(parsed)) {
+      for (const entry of parsed) {
+        if (entry?.key) deviceAudit.set(entry.key, entry)
+      }
+    }
+  } catch {
+    // Ignore corrupt audit file on startup
+  }
+}
+
+function scheduleAuditFlush() {
+  if (auditFlushTimer) return
+  auditFlushTimer = setTimeout(() => {
+    auditFlushTimer = null
+    try {
+      const tmp = `${AUDIT_FILE}.tmp`
+      fs.writeFileSync(tmp, JSON.stringify(Array.from(deviceAudit.values()), null, 2), 'utf8')
+      fs.renameSync(tmp, AUDIT_FILE)
+    } catch {
+      // Ignore write error
+    }
+  }, 500)
+}
+
+function extractClientIp(req) {
+  const xff = req?.headers?.['x-forwarded-for']
+  if (xff) {
+    const first = String(xff).split(',')[0].trim()
+    if (first) return first.slice(0, 64)
+  }
+  const realIp = req?.headers?.['x-real-ip']
+  if (realIp) return String(realIp).trim().slice(0, 64)
+  return String(req?.socket?.remoteAddress || '').replace(/^::ffff:/, '').slice(0, 64)
+}
+
+function inferFromUserAgent(ua = '') {
+  const raw = String(ua || '')
+  const apkMatch = raw.match(/SevencolsMusicAPK\/[\d.]+\s*\(([^;)]+);\s*([^)]+)\)/i)
+  if (apkMatch) {
+    return {
+      platform: apkMatch[1].trim().slice(0, 40),
+      model: apkMatch[2].trim().slice(0, 60),
+      clientType: 'apk',
+      isMobile: true,
+    }
+  }
+  let platform = ''
+  if (/Android\s+([\d.]+)/i.test(raw)) platform = `Android ${raw.match(/Android\s+([\d.]+)/i)[1]}`
+  else if (/iPhone|iPad/i.test(raw)) platform = 'iOS'
+  else if (/Windows NT/i.test(raw)) platform = 'Windows'
+  else if (/Macintosh/i.test(raw)) platform = 'macOS'
+  else if (/Linux/i.test(raw)) platform = 'Linux'
+  return {
+    platform,
+    model: '',
+    clientType: 'web',
+    isMobile: /Android|iPhone|iPad|Mobile/i.test(raw),
+  }
+}
+
+function decodeJwtPayload(token) {
+  try {
+    const parts = String(token || '').split('.')
+    if (parts.length !== 3) return null
+    const json = Buffer.from(parts[1], 'base64url').toString('utf8')
+    return JSON.parse(json)
+  } catch {
+    return null
+  }
+}
+
+async function verifyNavidromeToken(token, expectedAccountKey = '') {
+  const clean = String(token || '').trim()
+  if (!clean) return { ok: false, reason: 'missing' }
+  const payload = decodeJwtPayload(clean)
+  if (!payload) return { ok: false, reason: 'malformed' }
+  if (payload.exp && Date.now() >= payload.exp * 1000) {
+    return { ok: false, reason: 'expired' }
+  }
+  const uid = normalizeAccountKey(payload.uid || payload.id)
+  const sub = normalizeAccountKey(payload.sub)
+  if (expectedAccountKey && uid !== expectedAccountKey && sub !== expectedAccountKey) {
+    return { ok: false, reason: 'account_mismatch' }
+  }
+
+  const cacheKey = crypto.createHash('sha256').update(clean).digest('hex')
+  const cached = tokenCache.get(cacheKey)
+  if (cached && cached.expiresAt > Date.now()) {
+    return { ok: true, uid, sub, username: payload.sub || '' }
+  }
+
+  try {
+    const res = await fetch(`${NAVIDROME_URL}/api/keepalive/keepalive`, {
+      headers: { 'X-ND-Authorization': `Bearer ${clean}` },
+    })
+    if (!res.ok) {
+      return { ok: false, reason: `status_${res.status}` }
+    }
+    tokenCache.set(cacheKey, { expiresAt: Date.now() + 5 * 60 * 1000 })
+    if (tokenCache.size > 500) {
+      const oldest = tokenCache.keys().next().value
+      if (oldest) tokenCache.delete(oldest)
+    }
+    return { ok: true, uid, sub, username: payload.sub || '' }
+  } catch {
+    return { ok: true, uid, sub, username: payload.sub || '', fallback: true }
+  }
+}
+
+function recordDeviceAudit(accountKey, dev, eventName) {
+  const key = `${accountKey}::${dev.id}`
+  const existing = deviceAudit.get(key)
+  const now = Date.now()
+  deviceAudit.set(key, {
+    key,
+    accountKey,
+    id: dev.id,
+    name: dev.name,
+    username: dev.username,
+    brand: dev.brand || existing?.brand || '',
+    model: dev.model || existing?.model || '',
+    platform: dev.platform || existing?.platform || '',
+    clientType: dev.clientType || existing?.clientType || 'web',
+    isMobile: Boolean(dev.isMobile),
+    authVerified: Boolean(dev.authVerified),
+    lastIp: dev.ip || existing?.lastIp || '',
+    userAgent: dev.userAgent || existing?.userAgent || '',
+    firstSeen: existing?.firstSeen || now,
+    lastSeen: now,
+    lastEvent: eventName,
+    totalConnections: (existing?.totalConnections || 0) + (eventName === 'register' ? 1 : 0),
+    online: Boolean(dev.online),
+  })
+  scheduleAuditFlush()
+}
+
+loadDeviceAudit()
 
 function createEmptyPlayback() {
   return {
@@ -64,6 +215,12 @@ function listPublicDevices(room) {
       id: d.id,
       name: d.name,
       username: d.username || 'User',
+      brand: d.brand || '',
+      model: d.model || '',
+      platform: d.platform || '',
+      clientType: d.clientType || 'web',
+      ip: d.ip || '',
+      authVerified: Boolean(d.authVerified),
       isMobile: Boolean(d.isMobile),
       online: Boolean(d.online),
       lastSeen: d.lastSeen,
@@ -191,7 +348,7 @@ function resolveSocketRoom(ws, msg) {
   return getRoom(rawKey, true)
 }
 
-function handleMessage(ws, msg) {
+async function handleMessage(ws, msg) {
   if (!msg || typeof msg !== 'object') return
 
   switch (msg.type) {
@@ -200,7 +357,28 @@ function handleMessage(ws, msg) {
       const accountKey = normalizeAccountKey(
         msg.accountKey || msg.userId || msg.username || ws._accountKey,
       )
-      if (!deviceId || !accountKey) return
+      if (!DEVICE_ID_RE.test(deviceId) || !accountKey) {
+        sendJson(ws, { type: 'connect_error', error: 'Invalid device or account identity' })
+        return
+      }
+
+      const rawToken = String(msg.token || ws._token || '').trim()
+      let authVerified = Boolean(ws._authVerified)
+      if (rawToken) {
+        const authCheck = await verifyNavidromeToken(rawToken, accountKey)
+        if (!authCheck.ok) {
+          sendJson(ws, { type: 'connect_error', error: `Unauthorized: ${authCheck.reason}` })
+          try {
+            ws.close(4003, 'Unauthorized')
+          } catch {
+            // Ignore
+          }
+          return
+        }
+        authVerified = true
+        ws._token = rawToken
+        ws._authVerified = true
+      }
 
       detachDeviceFromOtherRooms(deviceId, accountKey, ws)
 
@@ -215,17 +393,43 @@ function handleMessage(ws, msg) {
       if (prev?.ws && prev.ws !== ws) {
         prev.ws._superseded = true
         try {
-          prev.ws.terminate()
+          prev.ws.close(4001, 'Superseded by newer session')
         } catch {
-          // Ignore stale socket cleanup error
+          try {
+            prev.ws.terminate()
+          } catch {
+            // Ignore stale socket cleanup error
+          }
         }
       }
 
+      const uaInfo = inferFromUserAgent(ws._userAgent)
+      const clientType = ['apk', 'pwa', 'web'].includes(String(msg.clientType || '').toLowerCase())
+        ? String(msg.clientType).toLowerCase()
+        : uaInfo.clientType
+      const platform = String(msg.platform || uaInfo.platform || prev?.platform || '').trim().slice(0, 40)
+      const model = String(msg.model || uaInfo.model || prev?.model || '').trim().slice(0, 60)
+      const brand = String(msg.brand || prev?.brand || '').trim().slice(0, 32)
+      const isMobile = typeof msg.isMobile === 'boolean' ? msg.isMobile : uaInfo.isMobile
+      const fallbackName = model
+        ? `${model}${clientType === 'apk' ? ' (APK)' : ''}`
+        : isMobile
+          ? 'Android Device'
+          : 'Desktop Browser'
+      const resolvedName = String(msg.name || prev?.name || fallbackName).trim().slice(0, 60)
+
       const nextDevice = {
         id: deviceId,
-        name: String(msg.name || prev?.name || 'Browser Device').trim().slice(0, 60),
+        name: resolvedName,
         username: String(msg.username || prev?.username || 'User').trim().slice(0, 40),
-        isMobile: Boolean(msg.isMobile),
+        brand,
+        model,
+        platform,
+        clientType,
+        ip: ws._clientIp || prev?.ip || '',
+        userAgent: ws._userAgent || prev?.userAgent || '',
+        authVerified,
+        isMobile: Boolean(isMobile),
         online: true,
         lastSeen: Date.now(),
         ws,
@@ -235,6 +439,10 @@ function handleMessage(ws, msg) {
       room.devices.set(deviceId, nextDevice)
       ws._deviceId = deviceId
       ws._accountKey = accountKey
+      recordDeviceAudit(accountKey, nextDevice, 'register')
+      console.log(
+        `[connect] register account=${accountKey} user=${nextDevice.username} id=${deviceId} name="${nextDevice.name}" model="${model}" platform="${platform}" type=${clientType} ip=${nextDevice.ip} auth=${authVerified}`,
+      )
 
       if (
         !room.activeDeviceId &&
@@ -465,8 +673,32 @@ const server = http.createServer((req, res) => {
     return
   }
 
+  if (req.method === 'GET' && parsed.pathname === '/devices') {
+    const accountParam = normalizeAccountKey(parsed.searchParams.get('account'))
+    const entries = Array.from(deviceAudit.values())
+      .filter((d) => !accountParam || d.accountKey === accountParam)
+      .sort((a, b) => (b.lastSeen || 0) - (a.lastSeen || 0))
+    res.writeHead(200)
+    res.end(JSON.stringify({ devices: entries }))
+    return
+  }
+
   if (req.method === 'GET' && parsed.pathname === '/state') {
     const accountParam = normalizeAccountKey(parsed.searchParams.get('account'))
+    const authHeader = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim()
+    if (authHeader && accountParam) {
+      verifyNavidromeToken(authHeader, accountParam).then((check) => {
+        if (!check.ok) {
+          res.writeHead(401)
+          res.end(JSON.stringify({ error: 'Unauthorized' }))
+          return
+        }
+        const room = getRoom(accountParam, false)
+        res.writeHead(200)
+        res.end(JSON.stringify(buildStatePayload(room)))
+      })
+      return
+    }
     const room = accountParam ? getRoom(accountParam, false) : null
     res.writeHead(200)
     res.end(JSON.stringify(buildStatePayload(room)))
@@ -492,10 +724,37 @@ server.on('upgrade', (request, socket, head) => {
 
 wss.on('connection', (ws, request) => {
   ws.isAlive = true
+  ws._clientIp = extractClientIp(request)
+  ws._userAgent = String(request?.headers?.['user-agent'] || '').slice(0, 240)
   const parsed = new URL(request.url, `http://${HOST}:${PORT}`)
   const initialAccount = normalizeAccountKey(parsed.searchParams.get('account'))
+  const initialToken = String(parsed.searchParams.get('token') || '').trim()
   if (initialAccount) {
     ws._accountKey = initialAccount
+  }
+
+  let msgChain = Promise.resolve()
+  if (initialToken) {
+    msgChain = msgChain.then(async () => {
+      const authCheck = await verifyNavidromeToken(initialToken, initialAccount)
+      if (!authCheck.ok) {
+        sendJson(ws, { type: 'connect_error', error: `Unauthorized: ${authCheck.reason}` })
+        try {
+          ws.close(4003, 'Unauthorized')
+        } catch {
+          // Ignore close error
+        }
+        ws._rejected = true
+        return
+      }
+      ws._token = initialToken
+      ws._authVerified = true
+      const initialRoom = initialAccount ? getRoom(initialAccount, false) : null
+      sendJson(ws, buildStatePayload(initialRoom))
+    })
+  } else {
+    const initialRoom = initialAccount ? getRoom(initialAccount, false) : null
+    sendJson(ws, buildStatePayload(initialRoom))
   }
 
   ws.on('pong', () => {
@@ -506,17 +765,17 @@ wss.on('connection', (ws, request) => {
     }
   })
 
-  const initialRoom = initialAccount ? getRoom(initialAccount, false) : null
-  sendJson(ws, buildStatePayload(initialRoom))
-
   ws.on('message', (raw) => {
     ws.isAlive = true
-    try {
-      const msg = JSON.parse(raw.toString())
-      handleMessage(ws, msg)
-    } catch {
-      // Ignore malformed payloads
-    }
+    msgChain = msgChain.then(async () => {
+      if (ws._rejected || ws.readyState !== WebSocket.OPEN) return
+      try {
+        const msg = JSON.parse(raw.toString())
+        await handleMessage(ws, msg)
+      } catch {
+        // Ignore malformed payloads
+      }
+    })
   })
 
   ws.on('close', () => {
@@ -532,6 +791,7 @@ wss.on('connection', (ws, request) => {
     dev.online = false
     dev.ws = null
     dev.lastSeen = Date.now()
+    recordDeviceAudit(accountKey, dev, 'offline')
     broadcast(room, buildStatePayload(room))
 
     dev.offlineTimer = setTimeout(() => {

@@ -25,6 +25,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
+import android.provider.Settings
 import android.support.v4.media.MediaMetadataCompat
 import android.support.v4.media.session.MediaSessionCompat
 import android.support.v4.media.session.PlaybackStateCompat
@@ -202,7 +203,8 @@ class PlaybackService : Service() {
                 mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                 cacheMode = WebSettings.LOAD_DEFAULT
                 if (!userAgentString.contains("SevencolsMusicAPK")) {
-                    userAgentString = "$userAgentString SevencolsMusicAPK/1.0"
+                    val info = getHardwareDeviceInfo()
+                    userAgentString = "$userAgentString SevencolsMusicAPK/1.0 (${info.platform}; ${info.displayModel})"
                 }
             }
 
@@ -407,7 +409,58 @@ class PlaybackService : Service() {
         }
     }
 
+    private data class HardwareDeviceInfo(
+        val brand: String,
+        val model: String,
+        val displayModel: String,
+        val platform: String,
+        val nativeDeviceId: String
+    )
+
+    @SuppressLint("HardwareIds")
+    private fun getHardwareDeviceInfo(): HardwareDeviceInfo {
+        val rawManuf = (Build.MANUFACTURER ?: "").trim()
+        val rawModel = (Build.MODEL ?: "").trim()
+        val brand = rawManuf.replaceFirstChar {
+            if (it.isLowerCase()) it.titlecase() else it.toString()
+        }
+        val displayModel = when {
+            rawModel.isBlank() -> brand.ifBlank { "Android Device" }
+            brand.isBlank() -> rawModel
+            rawModel.startsWith(brand, ignoreCase = true) -> rawModel
+            else -> "$brand $rawModel"
+        }
+        val platform = "Android ${Build.VERSION.RELEASE ?: ""}".trim()
+        val androidId = try {
+            Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID) ?: ""
+        } catch (_: Throwable) {
+            ""
+        }
+        val nativeDeviceId = if (androidId.isNotBlank()) "apk-$androidId" else ""
+        return HardwareDeviceInfo(
+            brand = brand,
+            model = rawModel,
+            displayModel = displayModel,
+            platform = platform,
+            nativeDeviceId = nativeDeviceId
+        )
+    }
+
     inner class NativeBridge {
+        @JavascriptInterface
+        fun getDeviceInfo(): String {
+            val info = getHardwareDeviceInfo()
+            return JSONObject().apply {
+                put("brand", info.brand)
+                put("model", info.model)
+                put("displayModel", info.displayModel)
+                put("platform", info.platform)
+                put("clientType", "apk")
+                put("nativeDeviceId", info.nativeDeviceId)
+                put("isMobile", true)
+            }.toString()
+        }
+
         @JavascriptInterface
         fun updatePlaybackState(jsonStr: String) {
             mainHandler.post {

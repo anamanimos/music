@@ -391,6 +391,12 @@ const DeviceConnectMenu = ({ size = 'small', anchorOrigin }) => {
                         </div>
                         <div className={classes.itemSub}>
                           <span>@{dev.username}</span>
+                          {dev.platform && <span>· {dev.platform}</span>}
+                          {dev.clientType && (
+                            <span className={classes.selfPill}>
+                              {String(dev.clientType).toUpperCase()}
+                            </span>
+                          )}
                           {isSelf && <span className={classes.selfPill}>This device</span>}
                           {!dev.online && <span>· Offline</span>}
                         </div>

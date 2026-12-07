@@ -4,6 +4,10 @@ import {
   setConnectProgress,
   setConnectSnapshot,
 } from './connectActions'
+import {
+  isCustomDeviceName,
+  resolveHardwareDeviceInfo,
+} from './connectReducer'
 
 export function getConnectAccountKey() {
   if (typeof localStorage === 'undefined') return ''
@@ -55,6 +59,8 @@ class ConnectClient {
     this.lifecycleBound = false
     this.pendingStateUpdate = null
     this.pendingClaim = null
+    this.hardwareInfo = null
+    this.superseded = false
     this.handlers = {
       open: new Set(),
       requestState: new Set(),
@@ -87,6 +93,11 @@ class ConnectClient {
 
   start(store) {
     this.store = store
+    resolveHardwareDeviceInfo()
+      .then((info) => {
+        this.hardwareInfo = info
+      })
+      .catch(() => {})
     if (!this.lifecycleBound && typeof window !== 'undefined') {
       this.lifecycleBound = true
       document.addEventListener('visibilitychange', this.handleWakeup)
@@ -168,9 +179,11 @@ class ConnectClient {
     const accountKey = getConnectAccountKey()
     if (!accountKey) return
     try {
+      const token = localStorage.getItem('token') || ''
+      const headers = token ? { Authorization: `Bearer ${token}` } : {}
       const res = await fetch(
         `/connect-api/state?account=${encodeURIComponent(accountKey)}`,
-        { cache: 'no-store' },
+        { cache: 'no-store', headers },
       )
       if (!res.ok) return
       const data = await res.json()
@@ -260,8 +273,13 @@ class ConnectClient {
   buildWsUrl(accountKey = '') {
     if (typeof window === 'undefined') return ''
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-    const query = accountKey ? `?account=${encodeURIComponent(accountKey)}` : ''
-    return `${proto}//${window.location.host}/connect-api/ws${query}`
+    const params = new URLSearchParams()
+    if (accountKey) params.set('account', accountKey)
+    const token =
+      typeof localStorage !== 'undefined' ? localStorage.getItem('token') || '' : ''
+    if (token) params.set('token', token)
+    const qs = params.toString()
+    return `${proto}//${window.location.host}/connect-api/ws${qs ? `?${qs}` : ''}`
   }
 
   connect() {
@@ -291,10 +309,12 @@ class ConnectClient {
       const ws = new WebSocket(url)
       this.ws = ws
 
-      ws.onopen = () => {
+      ws.onopen = async () => {
         this.retryMs = 1000
+        this.superseded = false
         this.store?.dispatch(setConnectConnection(true))
-        this.registerDevice()
+        await this.registerDevice()
+        if (this.ws !== ws || ws.readyState !== WebSocket.OPEN) return
         if (this.pendingClaim) {
           const payload = this.pendingClaim
           this.pendingClaim = null
@@ -322,7 +342,7 @@ class ConnectClient {
         }
       }
 
-      ws.onclose = () => {
+      ws.onclose = (event) => {
         if (this.pingTimer) {
           clearInterval(this.pingTimer)
           this.pingTimer = null
@@ -334,6 +354,13 @@ class ConnectClient {
         if (this.ws === ws) {
           this.ws = null
           this.store?.dispatch(setConnectConnection(false))
+        }
+        if (event?.code === 4001) {
+          this.superseded = true
+          return
+        }
+        if (event?.code === 4003) {
+          return
         }
         this.scheduleReconnect()
       }
@@ -402,25 +429,53 @@ class ConnectClient {
     return true
   }
 
-  registerDevice() {
+  async registerDevice() {
     if (!this.store) return
-    const state = this.store.getState()
-    const connect = state.connect || {}
     const accountKey = getConnectAccountKey()
     if (!accountKey) return
+    if (!this.hardwareInfo) {
+      try {
+        this.hardwareInfo = await resolveHardwareDeviceInfo()
+      } catch {
+        // Ignore detection errors
+      }
+    }
+    const state = this.store.getState()
+    const connect = state.connect || {}
+    const hw = this.hardwareInfo || {}
+
+    let effectiveName = connect.deviceName
+    if (!isCustomDeviceName() && hw.autoName && hw.autoName !== effectiveName) {
+      effectiveName = hw.autoName
+      this.store.dispatch({
+        type: 'CONNECT_SET_DEVICE_NAME',
+        data: { name: effectiveName, isCustom: false },
+      })
+    }
+
     const username =
       localStorage.getItem('username') ||
       localStorage.getItem('name') ||
       'User'
+    const token = localStorage.getItem('token') || ''
     const isMobile =
-      typeof window !== 'undefined' ? window.innerWidth < 810 : false
+      typeof hw.isMobile === 'boolean'
+        ? hw.isMobile
+        : typeof window !== 'undefined'
+          ? window.innerWidth < 810
+          : false
 
     this.sendRaw({
       type: 'register',
       accountKey,
       userId: localStorage.getItem('userId') || '',
+      token,
       deviceId: connect.deviceId,
-      name: connect.deviceName,
+      name: effectiveName,
+      brand: hw.brand || '',
+      model: hw.displayModel || hw.model || '',
+      platform: hw.platform || '',
+      clientType: hw.clientType || 'web',
       username,
       isMobile,
     })
