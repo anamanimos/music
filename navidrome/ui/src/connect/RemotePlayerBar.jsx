@@ -40,6 +40,10 @@ const useStyles = makeStyles((theme) => ({
       minHeight: 68,
       padding: '6px 12px',
     },
+    [theme.breakpoints.down('xs')]: {
+      bottom: 'calc(60px + env(safe-area-inset-bottom, 0px))',
+      paddingBottom: 6,
+    },
   },
   banner: {
     position: 'fixed',

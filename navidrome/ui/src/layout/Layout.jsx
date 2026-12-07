@@ -12,6 +12,7 @@ import Menu from './Menu'
 import AppBar from './AppBar'
 import Notification from './Notification'
 import NowPlayingQueuePanel from './NowPlayingQueuePanel'
+import MobileBottomNav from './MobileBottomNav'
 import useCurrentTheme from '../themes/useCurrentTheme'
 import { useSearchRefocus } from '../common'
 import { isRemoteModeSelector } from '../connect/connectReducer'
@@ -48,7 +49,7 @@ const useStyles = makeStyles((theme) => ({
     boxSizing: 'border-box',
     [theme.breakpoints.down('xs')]: {
       padding: 14,
-      paddingBottom: (props) => (props.hasQueue ? 96 : 24),
+      paddingBottom: (props) => (props.hasQueue ? 156 : 88),
     },
   },
   rightPanelWrap: {
@@ -144,6 +145,7 @@ const StudioShell = ({ children }) => {
           </Drawer>
         )}
       </div>
+      <MobileBottomNav />
       <Notification />
     </HotKeys>
   )

@@ -262,6 +262,17 @@ const stylesheet = `
     border-radius: 16px 16px 0 0 !important;
   }
 }
+
+@media screen and (max-width: 599.95px) {
+  .react-jinke-music-player-main .music-player-panel {
+    bottom: calc(60px + env(safe-area-inset-bottom, 0px)) !important;
+    padding-bottom: 0 !important;
+  }
+
+  .react-jinke-music-player-main .audio-lists-panel {
+    bottom: calc(128px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+}
 `
 
 export default stylesheet

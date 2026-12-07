@@ -39,12 +39,12 @@ const useStyles = makeStyles((theme) => ({
     paddingBottom: 32,
     [theme.breakpoints.down('xs')]: {
       gap: 14,
-      paddingBottom: 92,
+      paddingBottom: 152,
     },
   },
   rootWithPlayer: {
     [theme.breakpoints.down('xs')]: {
-      paddingBottom: 156,
+      paddingBottom: 220,
     },
   },
   header: {
@@ -111,13 +111,13 @@ const useStyles = makeStyles((theme) => ({
       position: 'fixed',
       left: 0,
       right: 0,
-      bottom: 0,
+      bottom: 'calc(60px + env(safe-area-inset-bottom, 0px))',
       zIndex: 74,
       maxWidth: 'none',
       flexDirection: 'row',
       alignItems: 'center',
       gap: 8,
-      padding: '10px 12px calc(10px + env(safe-area-inset-bottom, 0px))',
+      padding: '10px 12px',
       backgroundColor: 'rgba(18, 18, 18, 0.96)',
       backdropFilter: 'blur(14px)',
       borderTop: `1px solid ${STUDIO_TOKENS.outline}`,
@@ -126,7 +126,7 @@ const useStyles = makeStyles((theme) => ({
   },
   searchFormWithPlayer: {
     [theme.breakpoints.down('xs')]: {
-      bottom: 'calc(68px + env(safe-area-inset-bottom, 0px))',
+      bottom: 'calc(128px + env(safe-area-inset-bottom, 0px))',
       padding: '10px 12px',
     },
   },
