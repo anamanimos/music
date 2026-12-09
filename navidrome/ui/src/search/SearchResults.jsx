@@ -23,10 +23,20 @@ import CheckCircleIcon from '@material-ui/icons/CheckCircle'
 import AccessTimeIcon from '@material-ui/icons/AccessTime'
 import MoreVertIcon from '@material-ui/icons/MoreVert'
 import CloseIcon from '@material-ui/icons/Close'
+import RefreshIcon from '@material-ui/icons/Refresh'
+import { Tooltip } from '@material-ui/core'
+import { RiPlayList2Fill, RiPlayListAddFill } from 'react-icons/ri'
 import SaveLibraryDialog, { ytm3Request } from '../ysearch/SaveLibraryDialog'
 import { findLocalSongMatch } from '../ysearch/localMatch'
 import subsonic from '../subsonic'
-import { playTracks, setTrack } from '../actions'
+import {
+  addTracks,
+  openAddToPlaylist,
+  playNext,
+  playTracks,
+  setTrack,
+} from '../actions'
+import { SongContextMenu } from '../common'
 import { formatDuration } from '../utils'
 import { isRemoteModeSelector } from '../connect/connectReducer'
 import { STUDIO_TOKENS } from '../themes/navidromeStudio'
@@ -450,7 +460,7 @@ const useStyles = makeStyles((theme) => ({
   },
   tableHeader: {
     display: 'grid',
-    gridTemplateColumns: '48px minmax(0, 1fr) 90px 130px 190px',
+    gridTemplateColumns: '48px minmax(0, 1fr) 90px 124px 270px',
     alignItems: 'center',
     gap: 12,
     padding: '12px 16px',
@@ -462,7 +472,7 @@ const useStyles = makeStyles((theme) => ({
     letterSpacing: '0.04em',
     textTransform: 'uppercase',
     [theme.breakpoints.down('sm')]: {
-      gridTemplateColumns: 'minmax(0, 1fr) 110px 160px',
+      gridTemplateColumns: 'minmax(0, 1fr) 110px 236px',
     },
     [theme.breakpoints.down('xs')]: {
       display: 'none',
@@ -470,7 +480,7 @@ const useStyles = makeStyles((theme) => ({
   },
   row: {
     display: 'grid',
-    gridTemplateColumns: '48px minmax(0, 1fr) 90px 130px 190px',
+    gridTemplateColumns: '48px minmax(0, 1fr) 90px 124px 270px',
     alignItems: 'center',
     gap: 12,
     padding: '10px 16px',
@@ -483,7 +493,7 @@ const useStyles = makeStyles((theme) => ({
       backgroundColor: STUDIO_TOKENS.surfaceContainerHigh,
     },
     [theme.breakpoints.down('sm')]: {
-      gridTemplateColumns: 'minmax(0, 1fr) 110px 160px',
+      gridTemplateColumns: 'minmax(0, 1fr) 110px 236px',
     },
     [theme.breakpoints.down('xs')]: {
       gridTemplateColumns: 'minmax(0, 1fr)',
@@ -827,6 +837,24 @@ const useStyles = makeStyles((theme) => ({
       borderColor: STUDIO_TOKENS.primary,
     },
   },
+  localActionIconBtn: {
+    border: '1px solid rgba(255, 255, 255, 0.12)',
+    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+    color: STUDIO_TOKENS.onSurface,
+    width: 32,
+    height: 32,
+    '&:hover': {
+      color: STUDIO_TOKENS.primary,
+      borderColor: 'rgba(255, 102, 0, 0.55)',
+      backgroundColor: 'rgba(255, 102, 0, 0.12)',
+    },
+  },
+  modalQueueRow: {
+    display: 'grid',
+    gridTemplateColumns: '1fr 1fr',
+    gap: 8,
+    width: '100%',
+  },
   stateCard: {
     borderRadius: 12,
     backgroundColor: STUDIO_TOKENS.surfaceContainer,
@@ -888,8 +916,28 @@ const SearchResults = () => {
   const [saveTarget, setSaveTarget] = useState(null)
   const [mobileActionItem, setMobileActionItem] = useState(null)
   const [searchTrigger, setSearchTrigger] = useState(0)
+  const [localRefreshTick, setLocalRefreshTick] = useState(0)
   const doneIdsRef = useRef(new Set())
   const immediateYtRef = useRef(false)
+
+  const resolveLocalSong = useCallback(
+    (ytItem, queueJob) => {
+      const pool = songs.length > 0 ? [...songs, ...localSongs] : localSongs
+      const direct = findLocalSongMatch(ytItem, pool)
+      if (direct) return direct
+      if (queueJob && (queueJob.title || queueJob.artist)) {
+        return findLocalSongMatch(
+          {
+            title: queueJob.title || ytItem?.title,
+            channelTitle: queueJob.artist || ytItem?.channelTitle,
+          },
+          pool,
+        )
+      }
+      return null
+    },
+    [songs, localSongs],
+  )
 
   const loadLocalSongs = useCallback(async () => {
     try {
@@ -923,7 +971,13 @@ const SearchResults = () => {
       )
       if (newlyDone.length > 0) {
         newlyDone.forEach((j) => doneIdsRef.current.add(j.id))
-        setTimeout(() => loadLocalSongs(), 1200)
+        const refreshAll = () => {
+          loadLocalSongs()
+          setLocalRefreshTick((n) => n + 1)
+        }
+        setTimeout(refreshAll, 1200)
+        setTimeout(refreshAll, 3500)
+        setTimeout(refreshAll, 7000)
       }
     }
     window.addEventListener('ysearch-queue-updated', onQueueUpdated)
@@ -979,7 +1033,7 @@ const SearchResults = () => {
     return () => {
       active = false
     }
-  }, [urlQuery, dataProvider])
+  }, [urlQuery, dataProvider, localRefreshTick])
 
   // YouTube search synced to ?q= with debounce while typing in AppBar
   useEffect(() => {
@@ -1099,6 +1153,40 @@ const SearchResults = () => {
       notify(err?.message || 'Failed to add to queue', 'warning')
     }
   }
+
+  const handlePlayNow = useCallback(
+    (song) => {
+      if (!song?.id) return
+      dispatch(setTrack(song))
+    },
+    [dispatch],
+  )
+
+  const handlePlayNextLocal = useCallback(
+    (song) => {
+      if (!song?.id) return
+      dispatch(playNext({ [song.id]: song }, [song.id]))
+      notify(`Playing next: ${song.title}`, { type: 'info' })
+    },
+    [dispatch, notify],
+  )
+
+  const handlePlayLaterLocal = useCallback(
+    (song) => {
+      if (!song?.id) return
+      dispatch(addTracks({ [song.id]: song }, [song.id]))
+      notify(`Added to queue: ${song.title}`, { type: 'info' })
+    },
+    [dispatch, notify],
+  )
+
+  const handleAddSongToPlaylist = useCallback(
+    (song) => {
+      if (!song?.id) return
+      dispatch(openAddToPlaylist({ selectedIds: [song.id] }))
+    },
+    [dispatch],
+  )
 
   const playAlbum = useCallback(
     async (e, albumId) => {
@@ -1292,6 +1380,9 @@ const SearchResults = () => {
                             <span className={classes.duration}>
                               {formatDuration(song.duration)}
                             </span>
+                            <div onClick={(e) => e.stopPropagation()}>
+                              <SongContextMenu record={song} showLove={true} />
+                            </div>
                           </div>
                         )
                       })}
@@ -1458,8 +1549,8 @@ const SearchResults = () => {
                     </div>
 
                     {ytItems.map((item, idx) => {
-                      const localMatch = findLocalSongMatch(item, localSongs)
                       const queueJob = jobsByVideoId.get(item.id)
+                      const localMatch = resolveLocalSong(item, queueJob)
                       const isJobActive =
                         queueJob &&
                         [
@@ -1591,43 +1682,97 @@ const SearchResults = () => {
 
                           <div className={classes.actionsCell}>
                             {localMatch ? (
-                              <button
-                                type="button"
-                                className={`${classes.primaryActionBtn} ${classes.playLocalBtn}`}
-                                onClick={() => dispatch(setTrack(localMatch))}
-                              >
-                                <PlayArrowIcon style={{ fontSize: 16 }} />
-                                <span>Play Local</span>
-                              </button>
+                              <>
+                                <Tooltip title="Play now">
+                                  <button
+                                    type="button"
+                                    className={`${classes.primaryActionBtn} ${classes.playLocalBtn}`}
+                                    onClick={() => handlePlayNow(localMatch)}
+                                  >
+                                    <PlayArrowIcon style={{ fontSize: 16 }} />
+                                    <span>Play</span>
+                                  </button>
+                                </Tooltip>
+                                <Tooltip title="Play Next">
+                                  <IconButton
+                                    size="small"
+                                    aria-label="Play Next"
+                                    className={classes.localActionIconBtn}
+                                    onClick={() =>
+                                      handlePlayNextLocal(localMatch)
+                                    }
+                                  >
+                                    <RiPlayList2Fill size={16} />
+                                  </IconButton>
+                                </Tooltip>
+                                <Tooltip title="Play Later (Add to Queue)">
+                                  <IconButton
+                                    size="small"
+                                    aria-label="Play Later"
+                                    className={classes.localActionIconBtn}
+                                    onClick={() =>
+                                      handlePlayLaterLocal(localMatch)
+                                    }
+                                  >
+                                    <RiPlayListAddFill size={16} />
+                                  </IconButton>
+                                </Tooltip>
+                                <Tooltip title="Add to Playlist">
+                                  <IconButton
+                                    size="small"
+                                    aria-label="Add to Playlist"
+                                    className={classes.localActionIconBtn}
+                                    onClick={() =>
+                                      handleAddSongToPlaylist(localMatch)
+                                    }
+                                  >
+                                    <PlaylistAddIcon style={{ fontSize: 17 }} />
+                                  </IconButton>
+                                </Tooltip>
+                              </>
+                            ) : isInLocal ? (
+                              <Tooltip title="Refresh local library index">
+                                <button
+                                  type="button"
+                                  className={`${classes.primaryActionBtn} ${classes.playLocalBtn}`}
+                                  onClick={() => {
+                                    loadLocalSongs()
+                                    setLocalRefreshTick((n) => n + 1)
+                                  }}
+                                >
+                                  <RefreshIcon style={{ fontSize: 15 }} />
+                                  <span>Sync Local</span>
+                                </button>
+                              </Tooltip>
                             ) : (
                               <button
                                 type="button"
                                 className={classes.primaryActionBtn}
-                                disabled={isJobActive || isInLocal}
+                                disabled={isJobActive}
                                 onClick={() => handleQuickQueue(item)}
                               >
                                 <PlaylistAddIcon style={{ fontSize: 16 }} />
                                 <span>
-                                  {isInLocal
-                                    ? 'Saved'
-                                    : isJobActive
-                                      ? queueJob.status === 'queued'
-                                        ? 'Queued'
-                                        : queueJob.status === 'retrying'
-                                          ? 'Retrying...'
-                                          : 'Saving...'
-                                      : 'Add to Queue'}
+                                  {isJobActive
+                                    ? queueJob.status === 'queued'
+                                      ? 'Queued'
+                                      : queueJob.status === 'retrying'
+                                        ? 'Retrying...'
+                                        : 'Saving...'
+                                    : 'Add to Queue'}
                                 </span>
                               </button>
                             )}
-                            <IconButton
-                              size="small"
-                              aria-label="Edit metadata and queue"
-                              className={classes.editIconBtn}
-                              onClick={() => setSaveTarget(item)}
-                            >
-                              <EditOutlinedIcon style={{ fontSize: 16 }} />
-                            </IconButton>
+                            <Tooltip title="Edit metadata & save">
+                              <IconButton
+                                size="small"
+                                aria-label="Edit metadata and queue"
+                                className={classes.editIconBtn}
+                                onClick={() => setSaveTarget(item)}
+                              >
+                                <EditOutlinedIcon style={{ fontSize: 16 }} />
+                              </IconButton>
+                            </Tooltip>
                           </div>
                         </div>
                       )
@@ -1659,8 +1804,8 @@ const SearchResults = () => {
       >
         {mobileActionItem &&
           (() => {
-            const mLocalMatch = findLocalSongMatch(mobileActionItem, localSongs)
             const mJob = jobsByVideoId.get(mobileActionItem.id)
+            const mLocalMatch = resolveLocalSong(mobileActionItem, mJob)
             const mActive =
               mJob &&
               [
@@ -1717,22 +1862,74 @@ const SearchResults = () => {
 
                 <div className={classes.modalActions}>
                   {mLocalMatch ? (
+                    <>
+                      <button
+                        type="button"
+                        className={`${classes.modalPrimaryBtn} ${classes.playLocalBtn}`}
+                        onClick={() => {
+                          handlePlayNow(mLocalMatch)
+                          setMobileActionItem(null)
+                        }}
+                      >
+                        <PlayArrowIcon style={{ fontSize: 18 }} />
+                        <span>Play Now</span>
+                      </button>
+
+                      <div className={classes.modalQueueRow}>
+                        <button
+                          type="button"
+                          className={classes.modalSecondaryBtn}
+                          onClick={() => {
+                            handlePlayNextLocal(mLocalMatch)
+                            setMobileActionItem(null)
+                          }}
+                        >
+                          <RiPlayList2Fill size={17} />
+                          <span>Play Next</span>
+                        </button>
+                        <button
+                          type="button"
+                          className={classes.modalSecondaryBtn}
+                          onClick={() => {
+                            handlePlayLaterLocal(mLocalMatch)
+                            setMobileActionItem(null)
+                          }}
+                        >
+                          <RiPlayListAddFill size={17} />
+                          <span>Play Later</span>
+                        </button>
+                      </div>
+
+                      <button
+                        type="button"
+                        className={classes.modalSecondaryBtn}
+                        onClick={() => {
+                          const targetSong = mLocalMatch
+                          setMobileActionItem(null)
+                          handleAddSongToPlaylist(targetSong)
+                        }}
+                      >
+                        <PlaylistAddIcon style={{ fontSize: 18 }} />
+                        <span>Add to Playlist</span>
+                      </button>
+                    </>
+                  ) : mInLocal ? (
                     <button
                       type="button"
                       className={`${classes.modalPrimaryBtn} ${classes.playLocalBtn}`}
                       onClick={() => {
-                        dispatch(setTrack(mLocalMatch))
-                        setMobileActionItem(null)
+                        loadLocalSongs()
+                        setLocalRefreshTick((n) => n + 1)
                       }}
                     >
-                      <PlayArrowIcon style={{ fontSize: 18 }} />
-                      <span>Play Local</span>
+                      <RefreshIcon style={{ fontSize: 18 }} />
+                      <span>Refresh Local Song</span>
                     </button>
                   ) : (
                     <button
                       type="button"
                       className={classes.modalPrimaryBtn}
-                      disabled={mActive || mInLocal}
+                      disabled={mActive}
                       onClick={() => {
                         const target = mobileActionItem
                         setMobileActionItem(null)
@@ -1741,13 +1938,11 @@ const SearchResults = () => {
                     >
                       <PlaylistAddIcon style={{ fontSize: 18 }} />
                       <span>
-                        {mInLocal
-                          ? 'Saved to Local'
-                          : mActive
-                            ? mJob.status === 'retrying'
-                              ? 'Retrying...'
-                              : 'Queued / Saving...'
-                            : 'Add to Queue'}
+                        {mActive
+                          ? mJob.status === 'retrying'
+                            ? 'Retrying...'
+                            : 'Queued / Saving...'
+                          : 'Add to Queue'}
                       </span>
                     </button>
                   )}
