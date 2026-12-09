@@ -678,7 +678,9 @@ const useArtworkAccent = (coverUrl, active) => {
 }
 
 const getLocalAudioEl = () =>
-  document.querySelector('.react-jinke-music-player-audio')
+  document.querySelector(
+    'audio.music-player-audio, .react-jinke-music-player-audio, .react-jinke-music-player audio',
+  )
 
 const NowPlayingDetail = () => {
   const classes = useStyles()
@@ -900,7 +902,9 @@ const NowPlayingDetail = () => {
       if (attachedEl) {
         attachedEl.removeEventListener('timeupdate', syncFromAudio)
         attachedEl.removeEventListener('play', syncFromAudio)
+        attachedEl.removeEventListener('playing', syncFromAudio)
         attachedEl.removeEventListener('pause', syncFromAudio)
+        attachedEl.removeEventListener('ended', syncFromAudio)
         attachedEl.removeEventListener('seeked', syncFromAudio)
         attachedEl.removeEventListener('loadedmetadata', syncFromAudio)
         attachedEl.removeEventListener('durationchange', syncFromAudio)
@@ -908,7 +912,9 @@ const NowPlayingDetail = () => {
       attachedEl = el
       el.addEventListener('timeupdate', syncFromAudio)
       el.addEventListener('play', syncFromAudio)
+      el.addEventListener('playing', syncFromAudio)
       el.addEventListener('pause', syncFromAudio)
+      el.addEventListener('ended', syncFromAudio)
       el.addEventListener('seeked', syncFromAudio)
       el.addEventListener('loadedmetadata', syncFromAudio)
       el.addEventListener('durationchange', syncFromAudio)
@@ -926,7 +932,9 @@ const NowPlayingDetail = () => {
       if (attachedEl) {
         attachedEl.removeEventListener('timeupdate', syncFromAudio)
         attachedEl.removeEventListener('play', syncFromAudio)
+        attachedEl.removeEventListener('playing', syncFromAudio)
         attachedEl.removeEventListener('pause', syncFromAudio)
+        attachedEl.removeEventListener('ended', syncFromAudio)
         attachedEl.removeEventListener('seeked', syncFromAudio)
         attachedEl.removeEventListener('loadedmetadata', syncFromAudio)
         attachedEl.removeEventListener('durationchange', syncFromAudio)
