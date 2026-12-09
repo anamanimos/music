@@ -24,6 +24,7 @@ import AccessTimeIcon from '@material-ui/icons/AccessTime'
 import MoreVertIcon from '@material-ui/icons/MoreVert'
 import CloseIcon from '@material-ui/icons/Close'
 import RefreshIcon from '@material-ui/icons/Refresh'
+import CloudDownloadOutlinedIcon from '@material-ui/icons/CloudDownloadOutlined'
 import { Tooltip } from '@material-ui/core'
 import { RiPlayList2Fill, RiPlayListAddFill } from 'react-icons/ri'
 import SaveLibraryDialog, { ytm3Request } from '../ysearch/SaveLibraryDialog'
@@ -460,7 +461,7 @@ const useStyles = makeStyles((theme) => ({
   },
   tableHeader: {
     display: 'grid',
-    gridTemplateColumns: '48px minmax(0, 1fr) 90px 124px 270px',
+    gridTemplateColumns: '48px minmax(0, 1fr) 90px 140px 330px',
     alignItems: 'center',
     gap: 12,
     padding: '12px 16px',
@@ -472,7 +473,7 @@ const useStyles = makeStyles((theme) => ({
     letterSpacing: '0.04em',
     textTransform: 'uppercase',
     [theme.breakpoints.down('sm')]: {
-      gridTemplateColumns: 'minmax(0, 1fr) 110px 236px',
+      gridTemplateColumns: 'minmax(0, 1fr) 120px 280px',
     },
     [theme.breakpoints.down('xs')]: {
       display: 'none',
@@ -480,7 +481,7 @@ const useStyles = makeStyles((theme) => ({
   },
   row: {
     display: 'grid',
-    gridTemplateColumns: '48px minmax(0, 1fr) 90px 124px 270px',
+    gridTemplateColumns: '48px minmax(0, 1fr) 90px 140px 330px',
     alignItems: 'center',
     gap: 12,
     padding: '10px 16px',
@@ -493,7 +494,7 @@ const useStyles = makeStyles((theme) => ({
       backgroundColor: STUDIO_TOKENS.surfaceContainerHigh,
     },
     [theme.breakpoints.down('sm')]: {
-      gridTemplateColumns: 'minmax(0, 1fr) 110px 236px',
+      gridTemplateColumns: 'minmax(0, 1fr) 120px 280px',
     },
     [theme.breakpoints.down('xs')]: {
       gridTemplateColumns: 'minmax(0, 1fr)',
@@ -849,6 +850,94 @@ const useStyles = makeStyles((theme) => ({
       backgroundColor: 'rgba(255, 102, 0, 0.12)',
     },
   },
+  armedActionIconBtn: {
+    border: `1px solid ${STUDIO_TOKENS.primary}`,
+    backgroundColor: STUDIO_TOKENS.primaryMuted,
+    color: STUDIO_TOKENS.primary,
+    width: 32,
+    height: 32,
+    '&:hover': {
+      backgroundColor: 'rgba(255, 102, 0, 0.28)',
+    },
+  },
+  armedPillBtn: {
+    backgroundColor: STUDIO_TOKENS.primaryMuted,
+    border: `1px solid ${STUDIO_TOKENS.primary}`,
+    color: STUDIO_TOKENS.primary,
+    '&:hover': {
+      backgroundColor: 'rgba(255, 102, 0, 0.25)',
+    },
+  },
+  pendingMarkBadge: {
+    fontFamily: '"Spline Sans Mono", monospace',
+    fontSize: 10,
+    fontWeight: 600,
+    color: STUDIO_TOKENS.primary,
+    backgroundColor: STUDIO_TOKENS.primaryMuted,
+    border: '1px solid rgba(255, 102, 0, 0.45)',
+    borderRadius: 9999,
+    padding: '2px 7px',
+    whiteSpace: 'nowrap',
+  },
+  modalSectionLabel: {
+    fontFamily: '"Instrument Sans", sans-serif',
+    fontSize: 11,
+    fontWeight: 700,
+    letterSpacing: '0.06em',
+    textTransform: 'uppercase',
+    color: STUDIO_TOKENS.onSurfaceVariant,
+    marginTop: 6,
+    marginBottom: 2,
+  },
+  playlistPickerList: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 6,
+    maxHeight: 220,
+    overflowY: 'auto',
+    marginBottom: 12,
+  },
+  playlistPickerItem: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    width: '100%',
+    textAlign: 'left',
+    padding: '10px 12px',
+    borderRadius: 10,
+    border: `1px solid ${STUDIO_TOKENS.outline}`,
+    backgroundColor: STUDIO_TOKENS.surface,
+    color: STUDIO_TOKENS.onSurface,
+    fontFamily: '"Instrument Sans", sans-serif',
+    fontSize: 14,
+    fontWeight: 600,
+    cursor: 'pointer',
+    '&:hover': {
+      borderColor: STUDIO_TOKENS.primary,
+      backgroundColor: 'rgba(255, 102, 0, 0.1)',
+    },
+  },
+  playlistCreateRow: {
+    display: 'flex',
+    gap: 8,
+    alignItems: 'center',
+    marginBottom: 10,
+  },
+  playlistInput: {
+    flex: 1,
+    minWidth: 0,
+    borderRadius: 9999,
+    border: `1px solid ${STUDIO_TOKENS.outline}`,
+    backgroundColor: STUDIO_TOKENS.surface,
+    color: STUDIO_TOKENS.onSurface,
+    padding: '9px 14px',
+    fontFamily: '"Instrument Sans", sans-serif',
+    fontSize: 14,
+    outline: 'none',
+    '&:focus': {
+      borderColor: STUDIO_TOKENS.primary,
+    },
+  },
   modalQueueRow: {
     display: 'grid',
     gridTemplateColumns: '1fr 1fr',
@@ -917,8 +1006,34 @@ const SearchResults = () => {
   const [mobileActionItem, setMobileActionItem] = useState(null)
   const [searchTrigger, setSearchTrigger] = useState(0)
   const [localRefreshTick, setLocalRefreshTick] = useState(0)
+  const [pendingActions, setPendingActions] = useState(() => {
+    try {
+      const raw = sessionStorage.getItem('nd_search_pending_actions')
+      return raw ? JSON.parse(raw) : {}
+    } catch {
+      return {}
+    }
+  })
+  const [pendingPlaylistPickerItem, setPendingPlaylistPickerItem] =
+    useState(null)
+  const [writablePlaylists, setWritablePlaylists] = useState([])
+  const [newPlaylistName, setNewPlaylistName] = useState('')
+  const pendingActionsRef = useRef(pendingActions)
+  pendingActionsRef.current = pendingActions
+  const executingPendingRef = useRef(new Set())
   const doneIdsRef = useRef(new Set())
   const immediateYtRef = useRef(false)
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(
+        'nd_search_pending_actions',
+        JSON.stringify(pendingActions),
+      )
+    } catch {
+      // Ignore storage errors
+    }
+  }, [pendingActions])
 
   const resolveLocalSong = useCallback(
     (ytItem, queueJob) => {
@@ -1128,31 +1243,38 @@ const SearchResults = () => {
     }
   }
 
-  const handleQuickQueue = async (item) => {
-    try {
-      const res = await ytm3Request('queue', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          video_id: item.id,
-          url: item.url,
-          auto_enrich: true,
-          title: item.title,
-          artist: item.channelTitle,
-          fallback_cover_url: item.thumbnailUrl,
-        }),
-      })
-      notify(
-        res.already_queued
-          ? `"${item.title}" is already in queue`
-          : `Added "${item.title}" to download queue`,
-        'info',
-      )
-      window.dispatchEvent(new Event('ysearch-queue-refresh'))
-    } catch (err) {
-      notify(err?.message || 'Failed to add to queue', 'warning')
-    }
-  }
+  const handleQuickQueue = useCallback(
+    async (item, silent = false) => {
+      try {
+        const res = await ytm3Request('queue', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            video_id: item.id,
+            url: item.url,
+            auto_enrich: true,
+            title: item.title,
+            artist: item.channelTitle,
+            fallback_cover_url: item.thumbnailUrl,
+          }),
+        })
+        if (!silent) {
+          notify(
+            res.already_queued
+              ? `"${item.title}" is already in queue`
+              : `Added "${item.title}" to download queue`,
+            'info',
+          )
+        }
+        window.dispatchEvent(new Event('ysearch-queue-refresh'))
+        return true
+      } catch (err) {
+        notify(err?.message || 'Failed to add to queue', 'warning')
+        return false
+      }
+    },
+    [notify],
+  )
 
   const handlePlayNow = useCallback(
     (song) => {
@@ -1187,6 +1309,208 @@ const SearchResults = () => {
     },
     [dispatch],
   )
+
+  const getPendingActionLabel = (actionType) => {
+    if (actionType === 'play') return 'Play on Save'
+    if (actionType === 'playNext') return 'Next on Save'
+    if (actionType === 'playLater') return 'Later on Save'
+    return ''
+  }
+
+  const armPendingPlayAction = useCallback(
+    async (item, actionType, queueJob, isInLocal) => {
+      const existing = pendingActionsRef.current[item.id]
+      const togglingOff = existing?.playAction === actionType
+      setPendingActions((prev) => {
+        const cur = prev[item.id] || { item }
+        const nextPlay = cur.playAction === actionType ? null : actionType
+        if (!nextPlay && !cur.playlistTarget) {
+          const copy = { ...prev }
+          delete copy[item.id]
+          return copy
+        }
+        return {
+          ...prev,
+          [item.id]: {
+            ...cur,
+            item,
+            playAction: nextPlay,
+          },
+        }
+      })
+
+      if (togglingOff) {
+        notify(`Cancelled "${getPendingActionLabel(actionType)}" for ${item.title}`, {
+          type: 'info',
+        })
+        return
+      }
+
+      const jobActive =
+        queueJob &&
+        ['queued', 'retrying', 'enriching', 'downloading', 'tagging'].includes(
+          queueJob.status,
+        )
+      if (!jobActive && !isInLocal) {
+        const ok = await handleQuickQueue(item, true)
+        if (!ok) return
+      }
+
+      const labelMap = {
+        play: 'Will Play automatically after saved locally',
+        playNext: 'Marked to Play Next after saved locally',
+        playLater: 'Marked to Play Later after saved locally',
+      }
+      notify(`${labelMap[actionType]}: "${item.title}"`, { type: 'info' })
+    },
+    [handleQuickQueue, notify],
+  )
+
+  const openPendingPlaylistModal = useCallback(
+    (item) => {
+      setPendingPlaylistPickerItem(item)
+      setNewPlaylistName('')
+      dataProvider
+        .getList('playlist', {
+          pagination: { page: 1, perPage: 100 },
+          sort: { field: 'name', order: 'ASC' },
+          filter: { smart: false },
+        })
+        .then((res) => {
+          setWritablePlaylists(res.data || [])
+        })
+        .catch(() => {})
+    },
+    [dataProvider],
+  )
+
+  const confirmPendingPlaylist = useCallback(
+    async (playlistTarget) => {
+      const item = pendingPlaylistPickerItem
+      if (!item) return
+      setPendingPlaylistPickerItem(null)
+      setNewPlaylistName('')
+
+      setPendingActions((prev) => ({
+        ...prev,
+        [item.id]: {
+          ...(prev[item.id] || { item }),
+          item,
+          playlistTarget,
+        },
+      }))
+
+      const existingJob = (queueState.jobs || []).find(
+        (j) => j.video_id === item.id,
+      )
+      const jobActive =
+        existingJob &&
+        ['queued', 'retrying', 'enriching', 'downloading', 'tagging'].includes(
+          existingJob.status,
+        )
+      if (!jobActive && existingJob?.status !== 'done') {
+        await handleQuickQueue(item, true)
+      }
+
+      const targetName = playlistTarget.createName || playlistTarget.name
+      notify(
+        `Marked "${item.title}" → add to playlist "${targetName}" after saved`,
+        { type: 'info' },
+      )
+    },
+    [pendingPlaylistPickerItem, queueState.jobs, handleQuickQueue, notify],
+  )
+
+  // Poll queue + library while any unsaved item has a pending post-save action
+  const pendingCount = Object.keys(pendingActions).length
+  useEffect(() => {
+    if (pendingCount === 0) return undefined
+    const timer = setInterval(() => {
+      ytm3Request('queue')
+        .then((data) => setQueueState(data))
+        .catch(() => {})
+      loadLocalSongs()
+      setLocalRefreshTick((n) => n + 1)
+    }, 2000)
+    return () => clearInterval(timer)
+  }, [pendingCount, loadLocalSongs])
+
+  // Execute armed Play / Play Next / Play Later / Add to Playlist once saved & indexed locally
+  useEffect(() => {
+    const entries = Object.entries(pendingActionsRef.current)
+    if (entries.length === 0) return
+
+    const jobsMap = new Map()
+    ;(queueState.jobs || []).forEach((j) => {
+      if (j.video_id) jobsMap.set(j.video_id, j)
+    })
+
+    entries.forEach(async ([videoId, entry]) => {
+      if (executingPendingRef.current.has(videoId)) return
+      const job = jobsMap.get(videoId)
+      const matched = resolveLocalSong(entry.item, job)
+      if (!matched?.id) return
+
+      executingPendingRef.current.add(videoId)
+      setPendingActions((prev) => {
+        if (!prev[videoId]) return prev
+        const copy = { ...prev }
+        delete copy[videoId]
+        return copy
+      })
+
+      if (entry.playAction === 'play') {
+        dispatch(setTrack(matched))
+        notify(`Playing saved track: ${matched.title}`, { type: 'info' })
+      } else if (entry.playAction === 'playNext') {
+        dispatch(playNext({ [matched.id]: matched }, [matched.id]))
+        notify(`Playing next: ${matched.title}`, { type: 'info' })
+      } else if (entry.playAction === 'playLater') {
+        dispatch(addTracks({ [matched.id]: matched }, [matched.id]))
+        notify(`Added to queue: ${matched.title}`, { type: 'info' })
+      }
+
+      if (entry.playlistTarget) {
+        try {
+          let targetPlaylistId = entry.playlistTarget.id
+          let targetPlaylistName = entry.playlistTarget.name
+          if (!targetPlaylistId && entry.playlistTarget.createName) {
+            const created = await dataProvider.create('playlist', {
+              data: { name: entry.playlistTarget.createName },
+            })
+            targetPlaylistId = created?.data?.id
+            targetPlaylistName =
+              created?.data?.name || entry.playlistTarget.createName
+          }
+          if (targetPlaylistId) {
+            await dataProvider.create('playlistTrack', {
+              data: { ids: [matched.id] },
+              filter: { playlist_id: targetPlaylistId },
+            })
+            notify(
+              `Added "${matched.title}" to playlist "${targetPlaylistName}"`,
+              { type: 'info' },
+            )
+          }
+        } catch {
+          notify(`Failed to add "${matched.title}" to playlist`, {
+            type: 'warning',
+          })
+        }
+      }
+
+      executingPendingRef.current.delete(videoId)
+    })
+  }, [
+    localSongs,
+    songs,
+    queueState.jobs,
+    pendingActions,
+    resolveLocalSong,
+    dispatch,
+    dataProvider,
+    notify,
+  ])
 
   const playAlbum = useCallback(
     async (e, albumId) => {
@@ -1551,6 +1875,7 @@ const SearchResults = () => {
                     {ytItems.map((item, idx) => {
                       const queueJob = jobsByVideoId.get(item.id)
                       const localMatch = resolveLocalSong(item, queueJob)
+                      const pending = pendingActions[item.id]
                       const isJobActive =
                         queueJob &&
                         [
@@ -1642,6 +1967,18 @@ const SearchResults = () => {
                                     </span>
                                   </>
                                 )}
+                                {!localMatch && pending?.playAction && (
+                                  <span className={classes.pendingMarkBadge}>
+                                    {getPendingActionLabel(pending.playAction)}
+                                  </span>
+                                )}
+                                {!localMatch && pending?.playlistTarget && (
+                                  <span className={classes.pendingMarkBadge}>
+                                    +{' '}
+                                    {pending.playlistTarget.createName ||
+                                      pending.playlistTarget.name}
+                                  </span>
+                                )}
                               </div>
                             </div>
                             <span className={classes.mobileMoreIcon}>
@@ -1659,7 +1996,15 @@ const SearchResults = () => {
                             )}
                           </div>
 
-                          <div className={classes.hideXs}>
+                          <div
+                            className={classes.hideXs}
+                            style={{
+                              display: 'flex',
+                              flexDirection: 'column',
+                              alignItems: 'flex-start',
+                              gap: 4,
+                            }}
+                          >
                             <span
                               className={`${classes.statusBadge} ${
                                 isInLocal
@@ -1678,6 +2023,18 @@ const SearchResults = () => {
                                 <span>{statusLabel}</span>
                               )}
                             </span>
+                            {!localMatch && pending?.playAction && (
+                              <span className={classes.pendingMarkBadge}>
+                                {getPendingActionLabel(pending.playAction)}
+                              </span>
+                            )}
+                            {!localMatch && pending?.playlistTarget && (
+                              <span className={classes.pendingMarkBadge}>
+                                +{' '}
+                                {pending.playlistTarget.createName ||
+                                  pending.playlistTarget.name}
+                              </span>
+                            )}
                           </div>
 
                           <div className={classes.actionsCell}>
@@ -1730,38 +2087,147 @@ const SearchResults = () => {
                                   </IconButton>
                                 </Tooltip>
                               </>
-                            ) : isInLocal ? (
-                              <Tooltip title="Refresh local library index">
-                                <button
-                                  type="button"
-                                  className={`${classes.primaryActionBtn} ${classes.playLocalBtn}`}
-                                  onClick={() => {
-                                    loadLocalSongs()
-                                    setLocalRefreshTick((n) => n + 1)
-                                  }}
-                                >
-                                  <RefreshIcon style={{ fontSize: 15 }} />
-                                  <span>Sync Local</span>
-                                </button>
-                              </Tooltip>
                             ) : (
-                              <button
-                                type="button"
-                                className={classes.primaryActionBtn}
-                                disabled={isJobActive}
-                                onClick={() => handleQuickQueue(item)}
-                              >
-                                <PlaylistAddIcon style={{ fontSize: 16 }} />
-                                <span>
-                                  {isJobActive
-                                    ? queueJob.status === 'queued'
-                                      ? 'Queued'
-                                      : queueJob.status === 'retrying'
-                                        ? 'Retrying...'
-                                        : 'Saving...'
-                                    : 'Add to Queue'}
-                                </span>
-                              </button>
+                              <>
+                                {isInLocal ? (
+                                  <Tooltip title="Refresh local library index">
+                                    <button
+                                      type="button"
+                                      className={`${classes.primaryActionBtn} ${classes.playLocalBtn}`}
+                                      onClick={() => {
+                                        loadLocalSongs()
+                                        setLocalRefreshTick((n) => n + 1)
+                                      }}
+                                    >
+                                      <RefreshIcon style={{ fontSize: 15 }} />
+                                      <span>Sync</span>
+                                    </button>
+                                  </Tooltip>
+                                ) : (
+                                  <Tooltip title="Save to local library">
+                                    <button
+                                      type="button"
+                                      className={classes.primaryActionBtn}
+                                      disabled={isJobActive}
+                                      onClick={() => handleQuickQueue(item)}
+                                    >
+                                      <CloudDownloadOutlinedIcon
+                                        style={{ fontSize: 15 }}
+                                      />
+                                      <span>
+                                        {isJobActive
+                                          ? queueJob.status === 'queued'
+                                            ? 'Queued'
+                                            : queueJob.status === 'retrying'
+                                              ? 'Retrying'
+                                              : 'Saving'
+                                          : 'Save'}
+                                      </span>
+                                    </button>
+                                  </Tooltip>
+                                )}
+                                <Tooltip
+                                  title={
+                                    pending?.playAction === 'play'
+                                      ? 'Marked: Play when saved (click to cancel)'
+                                      : 'Mark: Play after saved'
+                                  }
+                                >
+                                  <IconButton
+                                    size="small"
+                                    aria-label="Play after saved"
+                                    className={
+                                      pending?.playAction === 'play'
+                                        ? classes.armedActionIconBtn
+                                        : classes.localActionIconBtn
+                                    }
+                                    onClick={() =>
+                                      armPendingPlayAction(
+                                        item,
+                                        'play',
+                                        queueJob,
+                                        isInLocal,
+                                      )
+                                    }
+                                  >
+                                    <PlayArrowIcon style={{ fontSize: 17 }} />
+                                  </IconButton>
+                                </Tooltip>
+                                <Tooltip
+                                  title={
+                                    pending?.playAction === 'playNext'
+                                      ? 'Marked: Play Next when saved (click to cancel)'
+                                      : 'Mark: Play Next after saved'
+                                  }
+                                >
+                                  <IconButton
+                                    size="small"
+                                    aria-label="Play Next after saved"
+                                    className={
+                                      pending?.playAction === 'playNext'
+                                        ? classes.armedActionIconBtn
+                                        : classes.localActionIconBtn
+                                    }
+                                    onClick={() =>
+                                      armPendingPlayAction(
+                                        item,
+                                        'playNext',
+                                        queueJob,
+                                        isInLocal,
+                                      )
+                                    }
+                                  >
+                                    <RiPlayList2Fill size={16} />
+                                  </IconButton>
+                                </Tooltip>
+                                <Tooltip
+                                  title={
+                                    pending?.playAction === 'playLater'
+                                      ? 'Marked: Play Later when saved (click to cancel)'
+                                      : 'Mark: Play Later after saved'
+                                  }
+                                >
+                                  <IconButton
+                                    size="small"
+                                    aria-label="Play Later after saved"
+                                    className={
+                                      pending?.playAction === 'playLater'
+                                        ? classes.armedActionIconBtn
+                                        : classes.localActionIconBtn
+                                    }
+                                    onClick={() =>
+                                      armPendingPlayAction(
+                                        item,
+                                        'playLater',
+                                        queueJob,
+                                        isInLocal,
+                                      )
+                                    }
+                                  >
+                                    <RiPlayListAddFill size={16} />
+                                  </IconButton>
+                                </Tooltip>
+                                <Tooltip
+                                  title={
+                                    pending?.playlistTarget
+                                      ? `Marked: Add to "${pending.playlistTarget.createName || pending.playlistTarget.name}" after saved`
+                                      : 'Mark: Add to Playlist after saved'
+                                  }
+                                >
+                                  <IconButton
+                                    size="small"
+                                    aria-label="Add to Playlist after saved"
+                                    className={
+                                      pending?.playlistTarget
+                                        ? classes.armedActionIconBtn
+                                        : classes.localActionIconBtn
+                                    }
+                                    onClick={() => openPendingPlaylistModal(item)}
+                                  >
+                                    <PlaylistAddIcon style={{ fontSize: 17 }} />
+                                  </IconButton>
+                                </Tooltip>
+                              </>
                             )}
                             <Tooltip title="Edit metadata & save">
                               <IconButton
@@ -1806,6 +2272,7 @@ const SearchResults = () => {
           (() => {
             const mJob = jobsByVideoId.get(mobileActionItem.id)
             const mLocalMatch = resolveLocalSong(mobileActionItem, mJob)
+            const mPending = pendingActions[mobileActionItem.id]
             const mActive =
               mJob &&
               [
@@ -1913,38 +2380,141 @@ const SearchResults = () => {
                         <span>Add to Playlist</span>
                       </button>
                     </>
-                  ) : mInLocal ? (
-                    <button
-                      type="button"
-                      className={`${classes.modalPrimaryBtn} ${classes.playLocalBtn}`}
-                      onClick={() => {
-                        loadLocalSongs()
-                        setLocalRefreshTick((n) => n + 1)
-                      }}
-                    >
-                      <RefreshIcon style={{ fontSize: 18 }} />
-                      <span>Refresh Local Song</span>
-                    </button>
                   ) : (
-                    <button
-                      type="button"
-                      className={classes.modalPrimaryBtn}
-                      disabled={mActive}
-                      onClick={() => {
-                        const target = mobileActionItem
-                        setMobileActionItem(null)
-                        handleQuickQueue(target)
-                      }}
-                    >
-                      <PlaylistAddIcon style={{ fontSize: 18 }} />
-                      <span>
-                        {mActive
-                          ? mJob.status === 'retrying'
-                            ? 'Retrying...'
-                            : 'Queued / Saving...'
-                          : 'Add to Queue'}
-                      </span>
-                    </button>
+                    <>
+                      {mInLocal ? (
+                        <button
+                          type="button"
+                          className={`${classes.modalPrimaryBtn} ${classes.playLocalBtn}`}
+                          onClick={() => {
+                            loadLocalSongs()
+                            setLocalRefreshTick((n) => n + 1)
+                          }}
+                        >
+                          <RefreshIcon style={{ fontSize: 18 }} />
+                          <span>Refresh Local Song</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className={classes.modalPrimaryBtn}
+                          disabled={mActive}
+                          onClick={() => {
+                            const target = mobileActionItem
+                            setMobileActionItem(null)
+                            handleQuickQueue(target)
+                          }}
+                        >
+                          <CloudDownloadOutlinedIcon style={{ fontSize: 18 }} />
+                          <span>
+                            {mActive
+                              ? mJob.status === 'retrying'
+                                ? 'Retrying...'
+                                : 'Queued / Saving...'
+                              : 'Save to Local'}
+                          </span>
+                        </button>
+                      )}
+
+                      <div className={classes.modalSectionLabel}>
+                        Action After Saved Locally
+                      </div>
+
+                      <button
+                        type="button"
+                        className={`${classes.modalSecondaryBtn} ${
+                          mPending?.playAction === 'play'
+                            ? classes.armedPillBtn
+                            : ''
+                        }`}
+                        onClick={() =>
+                          armPendingPlayAction(
+                            mobileActionItem,
+                            'play',
+                            mJob,
+                            mInLocal,
+                          )
+                        }
+                      >
+                        <PlayArrowIcon style={{ fontSize: 18 }} />
+                        <span>
+                          {mPending?.playAction === 'play'
+                            ? '✓ Marked: Play After Saved'
+                            : 'Play After Saved'}
+                        </span>
+                      </button>
+
+                      <div className={classes.modalQueueRow}>
+                        <button
+                          type="button"
+                          className={`${classes.modalSecondaryBtn} ${
+                            mPending?.playAction === 'playNext'
+                              ? classes.armedPillBtn
+                              : ''
+                          }`}
+                          onClick={() =>
+                            armPendingPlayAction(
+                              mobileActionItem,
+                              'playNext',
+                              mJob,
+                              mInLocal,
+                            )
+                          }
+                        >
+                          <RiPlayList2Fill size={17} />
+                          <span>
+                            {mPending?.playAction === 'playNext'
+                              ? '✓ Next'
+                              : 'Play Next'}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          className={`${classes.modalSecondaryBtn} ${
+                            mPending?.playAction === 'playLater'
+                              ? classes.armedPillBtn
+                              : ''
+                          }`}
+                          onClick={() =>
+                            armPendingPlayAction(
+                              mobileActionItem,
+                              'playLater',
+                              mJob,
+                              mInLocal,
+                            )
+                          }
+                        >
+                          <RiPlayListAddFill size={17} />
+                          <span>
+                            {mPending?.playAction === 'playLater'
+                              ? '✓ Later'
+                              : 'Play Later'}
+                          </span>
+                        </button>
+                      </div>
+
+                      <button
+                        type="button"
+                        className={`${classes.modalSecondaryBtn} ${
+                          mPending?.playlistTarget ? classes.armedPillBtn : ''
+                        }`}
+                        onClick={() => {
+                          const target = mobileActionItem
+                          setMobileActionItem(null)
+                          openPendingPlaylistModal(target)
+                        }}
+                      >
+                        <PlaylistAddIcon style={{ fontSize: 18 }} />
+                        <span>
+                          {mPending?.playlistTarget
+                            ? `✓ Playlist: ${
+                                mPending.playlistTarget.createName ||
+                                mPending.playlistTarget.name
+                              }`
+                            : 'Add to Playlist After Saved'}
+                        </span>
+                      </button>
+                    </>
                   )}
 
                   <button
@@ -1978,6 +2548,107 @@ const SearchResults = () => {
               </>
             )
           })()}
+      </Dialog>
+
+      <Dialog
+        open={Boolean(pendingPlaylistPickerItem)}
+        onClose={() => setPendingPlaylistPickerItem(null)}
+        PaperProps={{ className: classes.actionDialogPaper }}
+      >
+        {pendingPlaylistPickerItem && (
+          <>
+            <h3 className={classes.modalTitle} style={{ marginBottom: 4 }}>
+              Add to Playlist After Saved
+            </h3>
+            <p className={classes.modalArtist} style={{ marginBottom: 14 }}>
+              {pendingPlaylistPickerItem.title}
+            </p>
+
+            <form
+              className={classes.playlistCreateRow}
+              onSubmit={(e) => {
+                e.preventDefault()
+                const clean = newPlaylistName.trim()
+                if (!clean) return
+                confirmPendingPlaylist({ createName: clean })
+              }}
+            >
+              <input
+                type="text"
+                value={newPlaylistName}
+                onChange={(e) => setNewPlaylistName(e.target.value)}
+                placeholder="New playlist name..."
+                className={classes.playlistInput}
+              />
+              <button
+                type="submit"
+                className={classes.primaryActionBtn}
+                disabled={!newPlaylistName.trim()}
+              >
+                Create
+              </button>
+            </form>
+
+            <div className={classes.playlistPickerList}>
+              {writablePlaylists.length === 0 ? (
+                <p className={classes.modalArtist} style={{ textAlign: 'center' }}>
+                  No existing playlists found. Create a new one above.
+                </p>
+              ) : (
+                writablePlaylists.map((pl) => (
+                  <button
+                    key={pl.id}
+                    type="button"
+                    className={classes.playlistPickerItem}
+                    onClick={() =>
+                      confirmPendingPlaylist({ id: pl.id, name: pl.name })
+                    }
+                  >
+                    <span>{pl.name}</span>
+                    <span className={classes.duration}>
+                      {pl.songCount || 0} songs
+                    </span>
+                  </button>
+                ))
+              )}
+            </div>
+
+            {pendingActions[pendingPlaylistPickerItem.id]?.playlistTarget && (
+              <button
+                type="button"
+                className={classes.modalSecondaryBtn}
+                style={{ marginBottom: 6 }}
+                onClick={() => {
+                  const vid = pendingPlaylistPickerItem.id
+                  setPendingActions((prev) => {
+                    const cur = prev[vid]
+                    if (!cur) return prev
+                    if (!cur.playAction) {
+                      const copy = { ...prev }
+                      delete copy[vid]
+                      return copy
+                    }
+                    return {
+                      ...prev,
+                      [vid]: { ...cur, playlistTarget: null },
+                    }
+                  })
+                  setPendingPlaylistPickerItem(null)
+                }}
+              >
+                Remove Playlist Mark
+              </button>
+            )}
+
+            <button
+              type="button"
+              className={classes.modalCloseBtn}
+              onClick={() => setPendingPlaylistPickerItem(null)}
+            >
+              Cancel
+            </button>
+          </>
+        )}
       </Dialog>
 
       <SaveLibraryDialog
