@@ -45,6 +45,102 @@ import { isRemoteModeSelector } from '../connect/connectReducer'
 import { PLAYER_HYDRATE_QUEUE } from '../connect/connectActions'
 import RemotePlayerBar from '../connect/RemotePlayerBar'
 
+const PLAYBACK_POS_KEY_PREFIX = 'nd_saved_playback_position'
+const MIN_PERSIST_POSITION_SEC = 1
+const MAX_RESTORE_AGE_MS = 30 * 24 * 60 * 60 * 1000
+
+const getPlaybackPosKey = () => {
+  try {
+    const account =
+      localStorage.getItem('userId') || localStorage.getItem('username') || ''
+    const clean = account.trim().toLowerCase()
+    return clean ? `${PLAYBACK_POS_KEY_PREFIX}_${clean}` : PLAYBACK_POS_KEY_PREFIX
+  } catch {
+    return PLAYBACK_POS_KEY_PREFIX
+  }
+}
+
+const loadSavedPlaybackPosition = () => {
+  try {
+    const raw = localStorage.getItem(getPlaybackPosKey())
+    if (!raw) return null
+    const parsed = JSON.parse(raw)
+    if (
+      !parsed ||
+      typeof parsed.trackId !== 'string' ||
+      !parsed.trackId ||
+      typeof parsed.position !== 'number' ||
+      !Number.isFinite(parsed.position) ||
+      parsed.position < MIN_PERSIST_POSITION_SEC
+    ) {
+      return null
+    }
+    if (
+      typeof parsed.updatedAt === 'number' &&
+      Date.now() - parsed.updatedAt > MAX_RESTORE_AGE_MS
+    ) {
+      return null
+    }
+    return {
+      trackId: parsed.trackId,
+      position: parsed.position,
+    }
+  } catch {
+    return null
+  }
+}
+
+const savePlaybackPosition = (trackId, position) => {
+  if (
+    !trackId ||
+    typeof position !== 'number' ||
+    !Number.isFinite(position) ||
+    position < MIN_PERSIST_POSITION_SEC
+  ) {
+    return
+  }
+  try {
+    localStorage.setItem(
+      getPlaybackPosKey(),
+      JSON.stringify({
+        trackId,
+        position,
+        updatedAt: Date.now(),
+      }),
+    )
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+const clearSavedPlaybackPosition = (trackId = null) => {
+  try {
+    const key = getPlaybackPosKey()
+    if (trackId) {
+      const existing = loadSavedPlaybackPosition()
+      if (existing && existing.trackId !== trackId) {
+        return
+      }
+    }
+    localStorage.removeItem(key)
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+const getActiveQueueTrack = (st) => {
+  const queue = st?.queue || []
+  if (st?.current?.trackId || st?.current?.isRadio) {
+    return st.current
+  }
+  const idx =
+    st?.playIndex != null ? st.playIndex : Math.max(0, st?.savedPlayIndex || 0)
+  return queue[idx] || {}
+}
+
+const getItemTrackId = (item) =>
+  item?.trackId || item?.song?.mediaFileId || item?.song?.id || null
+
 const Player = () => {
   const theme = useCurrentTheme()
   const translate = useTranslate()
@@ -71,6 +167,12 @@ const Player = () => {
     activeDeviceId: connectState?.activeDeviceId || null,
   }
   const pendingHandoffRef = useRef(null)
+  const pendingRestoreRef = useRef(loadSavedPlaybackPosition())
+  const refreshCompletedRef = useRef(false)
+  const [refreshCompleted, setRefreshCompleted] = useState(false)
+  const restoreAppliedTargetRef = useRef(null)
+  const lastSavedPosWriteRef = useRef({ trackId: null, pos: 0, at: 0 })
+  const prevQueueLenRef = useRef(playerState.queue?.length || 0)
   const autoQueuingRef = useRef(false)
   const [audioInstance, setAudioInstance] = useState(null)
   useOrderAnnouncer(audioInstance, isDuckingRef)
@@ -118,6 +220,8 @@ const Player = () => {
 
     if (trackIds.length === 0) {
       dispatch(refreshQueue())
+      refreshCompletedRef.current = true
+      setRefreshCompleted(true)
       return
     }
 
@@ -133,6 +237,8 @@ const Player = () => {
         }
       })
       dispatch(refreshQueue(resolvedUrls))
+      refreshCompletedRef.current = true
+      setRefreshCompleted(true)
     })
   }, [dispatch])
 
@@ -208,8 +314,70 @@ const Player = () => {
     }
   }, [audioInstance, context, gainNode, playerState, gainInfo])
 
+  const persistCurrentPlaybackPosition = useCallback(
+    (force = false, explicitPosSec = null) => {
+      if (isRemoteModeRef.current) return
+      const st = playerStateRef.current || {}
+      const activeItem = getActiveQueueTrack(st)
+      if (!activeItem || activeItem.isRadio) return
+      const trackId = currentTrackIdRef.current || getItemTrackId(activeItem)
+      if (!trackId) return
+      const pending = pendingRestoreRef.current
+      if (pending && pending.trackId === trackId) {
+        return
+      }
+      const rawPos =
+        explicitPosSec != null
+          ? explicitPosSec
+          : audioInstance
+            ? audioInstance.currentTime || 0
+            : lastPositionMsRef.current / 1000
+      const pos = Number(rawPos)
+      if (!Number.isFinite(pos) || pos < MIN_PERSIST_POSITION_SEC) {
+        return
+      }
+      const now = Date.now()
+      const prev = lastSavedPosWriteRef.current
+      if (
+        !force &&
+        prev.trackId === trackId &&
+        now - prev.at < 1000 &&
+        Math.abs(pos - prev.pos) < 0.8
+      ) {
+        return
+      }
+      lastSavedPosWriteRef.current = { trackId, pos, at: now }
+      savePlaybackPosition(trackId, pos)
+    },
+    [audioInstance],
+  )
+
+  useEffect(() => {
+    const queueLen = playerState.queue?.length || 0
+    if (prevQueueLenRef.current > 0 && queueLen === 0) {
+      pendingRestoreRef.current = null
+      clearSavedPlaybackPosition()
+    } else if (pendingRestoreRef.current) {
+      const activeItem = getActiveQueueTrack(playerState)
+      const activeTrackId = getItemTrackId(activeItem)
+      if (
+        activeItem?.isRadio ||
+        (activeTrackId && activeTrackId !== pendingRestoreRef.current.trackId)
+      ) {
+        pendingRestoreRef.current = null
+      }
+    }
+    prevQueueLenRef.current = queueLen
+  }, [
+    playerState.queue,
+    playerState.playIndex,
+    playerState.savedPlayIndex,
+    playerState.current,
+  ])
+
   useEffect(() => {
     const handleBeforeUnload = (e) => {
+      persistCurrentPlaybackPosition(true)
       if (playerState.current?.uuid && audioInstance && !audioInstance.paused) {
         e.preventDefault()
         e.returnValue = ''
@@ -217,6 +385,7 @@ const Player = () => {
     }
 
     const handlePageHide = () => {
+      persistCurrentPlaybackPosition(true)
       if (currentTrackIdRef.current && !playerState.current?.isRadio) {
         stoppedRef.current = true
         try {
@@ -231,13 +400,21 @@ const Player = () => {
       }
     }
 
+    const handleVisibilitySave = () => {
+      if (document.visibilityState === 'hidden') {
+        persistCurrentPlaybackPosition(true)
+      }
+    }
+
     window.addEventListener('beforeunload', handleBeforeUnload)
     window.addEventListener('pagehide', handlePageHide)
+    document.addEventListener('visibilitychange', handleVisibilitySave)
     return () => {
       window.removeEventListener('beforeunload', handleBeforeUnload)
       window.removeEventListener('pagehide', handlePageHide)
+      document.removeEventListener('visibilitychange', handleVisibilitySave)
     }
-  }, [playerState, audioInstance])
+  }, [playerState, audioInstance, persistCurrentPlaybackPosition])
 
   const defaultOptions = useMemo(
     () => ({
@@ -256,6 +433,7 @@ const Player = () => {
       glassBg: false,
       showThemeSwitch: false,
       showMediaSession: true,
+      preload: 'metadata',
       restartCurrentOnPrev: true,
       quietUpdate: true,
       defaultPosition: {
@@ -304,14 +482,18 @@ const Player = () => {
     [dispatch],
   )
 
-  const onAudioProgress = useCallback((info) => {
-    if (info.ended) {
-      document.title = 'Sevencols Music'
-    }
-    if (!info.isRadio && info.currentTime != null) {
-      lastPositionMsRef.current = Math.floor(info.currentTime * 1000)
-    }
-  }, [])
+  const onAudioProgress = useCallback(
+    (info) => {
+      if (info.ended) {
+        document.title = 'Sevencols Music'
+      }
+      if (!info.isRadio && info.currentTime != null) {
+        lastPositionMsRef.current = Math.floor(info.currentTime * 1000)
+        persistCurrentPlaybackPosition(false, info.currentTime)
+      }
+    },
+    [persistCurrentPlaybackPosition],
+  )
 
   const onAudioVolumeChange = useCallback(
     // sqrt to compensate for the logarithmic volume; skip updates during TTS ducking
@@ -395,18 +577,40 @@ const Player = () => {
   const onAudioPause = useCallback(
     (info) => {
       dispatch(currentPlaying(info))
-      if (!info.isRadio && currentTrackId) {
-        const posMs = Math.floor(info.currentTime * 1000)
+      if (!info.isRadio) {
+        const trackId =
+          currentTrackId || info.trackId || getItemTrackId(info)
+        const posMs = Math.floor((info.currentTime || 0) * 1000)
         lastPositionMsRef.current = posMs
-        subsonic.reportPlayback(currentTrackId, posMs, 'paused')
+        persistCurrentPlaybackPosition(true, info.currentTime)
+        if (currentTrackId) {
+          subsonic.reportPlayback(currentTrackId, posMs, 'paused')
+        } else if (trackId) {
+          lastSavedPosWriteRef.current = {
+            trackId,
+            pos: info.currentTime || 0,
+            at: Date.now(),
+          }
+        }
       }
       setHeartbeatTrackId(null)
     },
-    [dispatch, currentTrackId],
+    [dispatch, currentTrackId, persistCurrentPlaybackPosition],
   )
 
   const onAudioEnded = useCallback(
     (currentPlayId, audioLists, info) => {
+      const endedTrackId =
+        currentTrackId || info?.trackId || getItemTrackId(info)
+      if (
+        pendingRestoreRef.current &&
+        (!endedTrackId || pendingRestoreRef.current.trackId === endedTrackId)
+      ) {
+        pendingRestoreRef.current = null
+      }
+      if (endedTrackId && !info?.isRadio) {
+        clearSavedPlaybackPosition(endedTrackId)
+      }
       if (currentTrackId && !info.isRadio) {
         const posMs = Math.floor((info.duration || 0) * 1000)
         subsonic.reportPlayback(currentTrackId, posMs, 'stopped')
@@ -510,6 +714,8 @@ const Player = () => {
       }
       setHeartbeatTrackId(null)
       setCurrentTrackId(null)
+      pendingRestoreRef.current = null
+      clearSavedPlaybackPosition()
       dispatch(clearQueue())
       reject()
     })
@@ -552,19 +758,132 @@ const Player = () => {
       if (timer) clearTimeout(timer)
       timer = setTimeout(flush, 250)
       if (!isRemoteModeRef.current) {
+        const curPos = audioInstance.currentTime || 0
+        if (pendingRestoreRef.current) {
+          const expected =
+            restoreAppliedTargetRef.current ?? pendingRestoreRef.current.position
+          if (Math.abs(curPos - expected) <= 1.5) {
+            lastPositionMsRef.current = Math.floor(curPos * 1000)
+            pendingRestoreRef.current = null
+            restoreAppliedTargetRef.current = null
+          } else if (
+            restoreAppliedTargetRef.current === null ||
+            Math.abs(curPos - restoreAppliedTargetRef.current) > 2
+          ) {
+            pendingRestoreRef.current = null
+            restoreAppliedTargetRef.current = null
+          }
+        }
+        if (!pendingRestoreRef.current) {
+          const activeItem = getActiveQueueTrack(playerStateRef.current)
+          const trackId =
+            currentTrackIdRef.current || getItemTrackId(activeItem)
+          if (curPos < MIN_PERSIST_POSITION_SEC && trackId && !activeItem?.isRadio) {
+            clearSavedPlaybackPosition(trackId)
+          } else {
+            persistCurrentPlaybackPosition(true, curPos)
+          }
+        }
         connectClient.sendProgressUpdate({
-          position: audioInstance.currentTime || 0,
+          position: curPos,
           duration: audioInstance.duration || 0,
           playing: !audioInstance.paused,
         })
       }
     }
+    const handleSeeking = () => {
+      if (!pendingRestoreRef.current) return
+      const applied = restoreAppliedTargetRef.current
+      if (applied === null) {
+        pendingRestoreRef.current = null
+        return
+      }
+      const curPos = audioInstance.currentTime || 0
+      if (Math.abs(curPos - applied) > 2) {
+        pendingRestoreRef.current = null
+        restoreAppliedTargetRef.current = null
+      }
+    }
     audioInstance.addEventListener('seeked', handleSeeked)
+    audioInstance.addEventListener('seeking', handleSeeking)
     return () => {
       if (timer) clearTimeout(timer)
       audioInstance.removeEventListener('seeked', handleSeeked)
+      audioInstance.removeEventListener('seeking', handleSeeking)
     }
-  }, [audioInstance])
+  }, [audioInstance, persistCurrentPlaybackPosition])
+
+  // Restore saved playback position across browser/app reloads once resolved audio metadata loads
+  useEffect(() => {
+    if (!audioInstance || !refreshCompleted || isRemoteMode) return undefined
+
+    const tryRestorePosition = () => {
+      if (isRemoteModeRef.current || pendingHandoffRef.current) return
+      const pending = pendingRestoreRef.current
+      if (!pending) return
+
+      const activeItem = getActiveQueueTrack(playerStateRef.current)
+      if (!activeItem || activeItem.isRadio) {
+        pendingRestoreRef.current = null
+        restoreAppliedTargetRef.current = null
+        return
+      }
+      const activeTrackId = getItemTrackId(activeItem)
+      if (!activeTrackId || activeTrackId !== pending.trackId) {
+        pendingRestoreRef.current = null
+        restoreAppliedTargetRef.current = null
+        return
+      }
+      if (!audioInstance.src || audioInstance.readyState < 1) return
+
+      const rawDur = audioInstance.duration
+      const metaDur = Number(activeItem.duration || activeItem.song?.duration || 0)
+      const maxDur = Number.isFinite(rawDur) && rawDur > 0 ? rawDur : metaDur
+      const targetPos =
+        maxDur > 2
+          ? Math.min(Math.max(0, maxDur - 1), pending.position)
+          : pending.position
+
+      if (targetPos < MIN_PERSIST_POSITION_SEC) {
+        pendingRestoreRef.current = null
+        restoreAppliedTargetRef.current = null
+        return
+      }
+
+      if (Math.abs((audioInstance.currentTime || 0) - targetPos) <= 1.25) {
+        lastPositionMsRef.current = Math.floor(
+          (audioInstance.currentTime || targetPos) * 1000,
+        )
+        pendingRestoreRef.current = null
+        restoreAppliedTargetRef.current = null
+        return
+      }
+
+      restoreAppliedTargetRef.current = targetPos
+      try {
+        audioInstance.currentTime = targetPos
+        lastPositionMsRef.current = Math.floor(targetPos * 1000)
+        if (Math.abs((audioInstance.currentTime || 0) - targetPos) <= 1.5) {
+          pendingRestoreRef.current = null
+          restoreAppliedTargetRef.current = null
+        }
+      } catch {
+        // Retry on canplay / play if browser deferred seeking during metadata load
+      }
+    }
+
+    const restoreEvents = ['loadedmetadata', 'loadeddata', 'canplay', 'durationchange', 'play']
+    restoreEvents.forEach((evt) =>
+      audioInstance.addEventListener(evt, tryRestorePosition),
+    )
+    tryRestorePosition()
+
+    return () => {
+      restoreEvents.forEach((evt) =>
+        audioInstance.removeEventListener(evt, tryRestorePosition),
+      )
+    }
+  }, [audioInstance, refreshCompleted, isRemoteMode])
 
   // Keep Android/iOS lockscreen MediaSession & native APK ForegroundService synced
   useEffect(() => {
@@ -899,6 +1218,7 @@ const Player = () => {
 
     const offHandoff = connectClient.on('handoff', (msg) => {
       const pb = msg.playback || {}
+      pendingRestoreRef.current = null
       pendingHandoffRef.current = {
         position: pb.position || 0,
         playing: Boolean(pb.playing),
