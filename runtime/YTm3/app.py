@@ -7,9 +7,12 @@ import shutil
 import tempfile
 import logging
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from flask import Flask, request, jsonify, send_from_directory, send_file
 from flask_cors import CORS
+import requests
 import yt_dlp
+from ytmusicapi import YTMusic
 from imageio_ffmpeg import get_ffmpeg_exe
 from metadata import enrich_metadata, parse_youtube_metadata, tag_and_save_mp3
 
@@ -21,6 +24,18 @@ DEFAULT_LIBRARY_DIR = os.path.abspath(
     os.path.join(BASE_DIR, "..", "..", "library")
 )
 LIBRARY_DIR = os.environ.get("NAVIDROME_LIBRARY_DIR", DEFAULT_LIBRARY_DIR)
+YSEARCH_URL = os.environ.get("YSEARCH_URL", "http://127.0.0.1:4534")
+
+_YTM_LOCK = threading.Lock()
+_YTM_CLIENT = None
+
+
+def _get_ytmusic():
+    global _YTM_CLIENT
+    with _YTM_LOCK:
+        if _YTM_CLIENT is None:
+            _YTM_CLIENT = YTMusic()
+        return _YTM_CLIENT
 
 AUDIO_DIR = os.path.join(tempfile.gettempdir(), "ytm3_audio")
 os.makedirs(AUDIO_DIR, exist_ok=True)
@@ -298,6 +313,7 @@ def _download_and_save_mp3(url, meta_overrides=None, on_stage=None):
         or "Unknown Artist",
         "album": overrides.get("album") or "Singles",
         "year": overrides.get("year") or "",
+        "track_number": overrides.get("track_number") or "",
         "cover_url": overrides.get("cover_url") or "",
         "fallback_cover_url": overrides.get("fallback_cover_url")
         or info.get("thumbnail")
@@ -333,6 +349,7 @@ def _process_queue_job(job):
             "album_artist": job.get("album_artist"),
             "album": job.get("album"),
             "year": job.get("year"),
+            "track_number": job.get("track_number"),
             "cover_url": job.get("cover_url"),
             "fallback_cover_url": job.get("fallback_cover_url"),
         }
@@ -489,6 +506,7 @@ def enqueue_download():
             "album_artist": (data.get("album_artist") or data.get("artist") or "").strip(),
             "album": (data.get("album") or "").strip(),
             "year": (data.get("year") or "").strip(),
+            "track_number": str(data.get("track_number") or "").strip(),
             "cover_url": (data.get("cover_url") or "").strip(),
             "fallback_cover_url": (data.get("fallback_cover_url") or "").strip(),
             "relative_path": "",
@@ -522,6 +540,442 @@ def clear_finished_queue():
             j for j in QUEUE_JOBS if j["status"] in ACTIVE_JOB_STATUSES
         ]
     return jsonify({"ok": True})
+
+
+def _parse_duration_sec(value):
+    if value is None:
+        return 0
+    if isinstance(value, (int, float)):
+        return max(0, int(value))
+    text = str(value).strip()
+    if not text:
+        return 0
+    if text.isdigit():
+        return int(text)
+    parts = text.split(":")
+    try:
+        nums = [int(p) for p in parts]
+    except ValueError:
+        return 0
+    if len(nums) == 2:
+        return nums[0] * 60 + nums[1]
+    if len(nums) == 3:
+        return nums[0] * 3600 + nums[1] * 60 + nums[2]
+    return 0
+
+
+def _pick_thumb_url(thumbs):
+    if not thumbs:
+        return ""
+    best = max(thumbs, key=lambda t: (t.get("width") or 0) * (t.get("height") or 0))
+    return best.get("url") or ""
+
+
+def _evaluate_source_match(track_title, track_artist, track_dur_sec, src):
+    if not src or not src.get("video_id"):
+        return "missing", ["Belum ada sumber YouTube"]
+
+    reasons = []
+    src_title = (src.get("title") or "").lower()
+    src_channel = (src.get("channel") or "").lower()
+    src_dur = _parse_duration_sec(src.get("duration_sec"))
+    diff = abs(src_dur - track_dur_sec) if (src_dur > 0 and track_dur_sec > 0) else None
+
+    is_warning = False
+    if "- topic" in src_channel:
+        reasons.append("Channel resmi (- Topic)")
+    elif src.get("from_ytm"):
+        reasons.append("Tautan YouTube Music")
+
+    if any(k in src_title for k in ("official music video", "music video", "video clip", "video klip", "mv")):
+        reasons.append("Video Klip (MV)")
+        is_warning = True
+
+    if any(k in src_title for k in ("cover", "reaction", "karaoke", "instrumental", "live", "remix", "sped up", "slowed")):
+        track_lower = (track_title or "").lower()
+        for kw in ("cover", "reaction", "karaoke", "instrumental", "live", "remix"):
+            if kw in src_title and kw not in track_lower:
+                reasons.append(f"Mengandung kata '{kw}'")
+                is_warning = True
+                break
+
+    if diff is not None:
+        if diff > 15:
+            reasons.append(f"Selisih durasi {diff}d")
+            is_warning = True
+        elif diff <= 5:
+            reasons.append("Durasi cocok")
+
+    if not reasons and src_title:
+        reasons.append("Video YouTube")
+
+    # Warn if source title appears to be a totally different song
+    clean_track = re.sub(r"[^a-z0-9\s]+", " ", (track_title or "").lower()).strip()
+    clean_src = re.sub(r"[^a-z0-9\s]+", " ", src_title).strip()
+    if clean_track and clean_src:
+        track_tokens = [w for w in clean_track.split() if len(w) >= 3]
+        if track_tokens and not any(tok in clean_src for tok in track_tokens):
+            reasons.append("Judul tidak mirip")
+            is_warning = True
+
+    return ("warning" if is_warning else "matched"), reasons
+
+
+def _search_ysearch_videos(query, limit=8):
+    try:
+        resp = requests.get(
+            f"{YSEARCH_URL}/search",
+            params={"q": query, "type": "video", "limit": limit},
+            timeout=6,
+        )
+        if resp.status_code != 200:
+            return []
+        items = (resp.json() or {}).get("items") or []
+        results = []
+        for it in items:
+            vid = it.get("id") or ""
+            if not vid:
+                continue
+            dur_text = it.get("lengthText") or ""
+            results.append(
+                {
+                    "video_id": vid,
+                    "url": it.get("url") or f"https://www.youtube.com/watch?v={vid}",
+                    "title": it.get("title") or "",
+                    "channel": it.get("channelTitle") or "",
+                    "duration_text": dur_text,
+                    "duration_sec": _parse_duration_sec(dur_text),
+                    "thumbnail": it.get("thumbnailUrl")
+                    or f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg",
+                    "from_ytm": False,
+                }
+            )
+        return results
+    except Exception:
+        return []
+
+
+def _inspect_youtube_source(video_id, fallback_title="", fallback_channel="", fallback_dur_sec=0):
+    if not video_id:
+        return None
+    url = f"https://www.youtube.com/watch?v={video_id}"
+    src = {
+        "video_id": video_id,
+        "url": url,
+        "title": fallback_title,
+        "channel": fallback_channel,
+        "duration_sec": fallback_dur_sec,
+        "duration_text": format_duration(fallback_dur_sec),
+        "thumbnail": f"https://i.ytimg.com/vi/{video_id}/hqdefault.jpg",
+        "from_ytm": True,
+    }
+    try:
+        oembed = requests.get(
+            "https://www.youtube.com/oembed",
+            params={"url": url, "format": "json"},
+            timeout=3,
+        )
+        if oembed.status_code == 200:
+            oj = oembed.json() or {}
+            src["title"] = oj.get("title") or src["title"]
+            src["channel"] = oj.get("author_name") or src["channel"]
+            src["thumbnail"] = oj.get("thumbnail_url") or src["thumbnail"]
+    except Exception:
+        pass
+
+    try:
+        ytm = _get_ytmusic()
+        song_info = ytm.get_song(video_id) or {}
+        vd = song_info.get("videoDetails") or {}
+        length_sec = _parse_duration_sec(vd.get("lengthSeconds"))
+        if length_sec > 0:
+            src["duration_sec"] = length_sec
+            src["duration_text"] = format_duration(length_sec)
+        if not src["channel"] and vd.get("author"):
+            src["channel"] = vd.get("author")
+        if not src["title"] and vd.get("title"):
+            src["title"] = vd.get("title")
+    except Exception:
+        pass
+
+    return src
+
+
+@app.route("/api/album/search", methods=["GET"])
+def search_albums():
+    q = (request.args.get("q") or "").strip()
+    if not q:
+        return jsonify({"albums": []})
+    limit = min(max(int(request.args.get("limit") or 12), 1), 24)
+    try:
+        ytm = _get_ytmusic()
+        raw = ytm.search(q, filter="albums", limit=limit) or []
+        albums = []
+        seen = set()
+        for item in raw:
+            browse_id = item.get("browseId") or ""
+            if not browse_id or browse_id in seen:
+                continue
+            seen.add(browse_id)
+            artists = [
+                a.get("name") for a in (item.get("artists") or []) if a.get("name")
+            ]
+            albums.append(
+                {
+                    "browse_id": browse_id,
+                    "title": item.get("title") or "Unknown Album",
+                    "artist": ", ".join(artists) or "Unknown Artist",
+                    "year": str(item.get("year") or ""),
+                    "type": item.get("type") or "Album",
+                    "cover_url": _pick_thumb_url(item.get("thumbnails")),
+                    "is_explicit": bool(item.get("isExplicit")),
+                }
+            )
+            if len(albums) >= limit:
+                break
+        return jsonify({"albums": albums})
+    except Exception as e:
+        logger.warning("Album search failed: %s", e)
+        return jsonify({"error": f"Gagal mencari album: {e}"}), 500
+
+
+@app.route("/api/album/detail", methods=["GET"])
+def get_album_detail():
+    browse_id = (request.args.get("browseId") or "").strip()
+    if not browse_id:
+        return jsonify({"error": "browseId is required"}), 400
+    try:
+        ytm = _get_ytmusic()
+        alb = ytm.get_album(browse_id) or {}
+        album_artists = [
+            a.get("name") for a in (alb.get("artists") or []) if a.get("name")
+        ]
+        album_artist = ", ".join(album_artists) or "Unknown Artist"
+        album_title = alb.get("title") or "Unknown Album"
+        album_year = str(alb.get("year") or "")
+        cover_url = _pick_thumb_url(alb.get("thumbnails"))
+        raw_tracks = alb.get("tracks") or []
+        total_tracks = int(alb.get("trackCount") or len(raw_tracks) or 0)
+
+        def resolve_track(idx, t):
+            t_title = t.get("title") or f"Track {idx + 1}"
+            t_artists = [
+                a.get("name") for a in (t.get("artists") or []) if a.get("name")
+            ]
+            t_artist = ", ".join(t_artists) or album_artist
+            dur_sec = _parse_duration_sec(t.get("duration_seconds") or t.get("duration"))
+            dur_text = t.get("duration") or format_duration(dur_sec)
+            track_num = int(t.get("trackNumber") or (idx + 1))
+            vid = t.get("videoId")
+
+            src = None
+            if vid:
+                src = _inspect_youtube_source(
+                    vid,
+                    fallback_title=t_title,
+                    fallback_channel=t_artist,
+                    fallback_dur_sec=dur_sec,
+                )
+            else:
+                candidates = _search_ysearch_videos(
+                    f"{t_artist} {t_title} official audio", limit=3
+                )
+                if candidates:
+                    src = candidates[0]
+
+            match_status, match_reasons = _evaluate_source_match(
+                t_title, t_artist, dur_sec, src
+            )
+            dur_diff = (
+                abs(src["duration_sec"] - dur_sec)
+                if (src and src.get("duration_sec") and dur_sec)
+                else None
+            )
+
+            return {
+                "index": idx + 1,
+                "track_number": track_num,
+                "title": t_title,
+                "artist": t_artist,
+                "duration_sec": dur_sec,
+                "duration_text": dur_text,
+                "is_available": bool(t.get("isAvailable", True)),
+                "source": src,
+                "match_status": match_status,
+                "match_reasons": match_reasons,
+                "duration_diff_sec": dur_diff,
+            }
+
+        tracks = []
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            tracks = list(
+                pool.map(lambda pair: resolve_track(pair[0], pair[1]), enumerate(raw_tracks))
+            )
+
+        return jsonify(
+            {
+                "album": {
+                    "browse_id": browse_id,
+                    "title": album_title,
+                    "artist": album_artist,
+                    "album_artist": album_artist,
+                    "year": album_year,
+                    "cover_url": cover_url,
+                    "track_count": total_tracks,
+                    "duration": alb.get("duration") or "",
+                    "type": alb.get("type") or "Album",
+                },
+                "tracks": tracks,
+            }
+        )
+    except Exception as e:
+        logger.warning("Album detail failed for %s: %s", browse_id, e)
+        return jsonify({"error": f"Gagal memuat detail album: {e}"}), 500
+
+
+@app.route("/api/album/source-candidates", methods=["GET"])
+def get_album_source_candidates():
+    q = (request.args.get("q") or "").strip()
+    track_title = (request.args.get("title") or "").strip()
+    track_artist = (request.args.get("artist") or "").strip()
+    track_dur_sec = _parse_duration_sec(request.args.get("duration"))
+    query = q or f"{track_artist} {track_title} audio".strip()
+    if not query:
+        return jsonify({"candidates": []})
+
+    candidates = []
+    seen = set()
+
+    try:
+        ytm = _get_ytmusic()
+        ytm_songs = ytm.search(f"{track_artist} {track_title}".strip() or query, filter="songs", limit=5) or []
+        for s in ytm_songs:
+            vid = s.get("videoId") or ""
+            if not vid or vid in seen:
+                continue
+            seen.add(vid)
+            s_artists = [a.get("name") for a in (s.get("artists") or []) if a.get("name")]
+            s_dur = _parse_duration_sec(s.get("duration_seconds") or s.get("duration"))
+            src = {
+                "video_id": vid,
+                "url": f"https://www.youtube.com/watch?v={vid}",
+                "title": s.get("title") or "",
+                "channel": ", ".join(s_artists) or "YouTube Music",
+                "duration_sec": s_dur,
+                "duration_text": s.get("duration") or format_duration(s_dur),
+                "thumbnail": _pick_thumb_url(s.get("thumbnails"))
+                or f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg",
+                "from_ytm": True,
+            }
+            status, reasons = _evaluate_source_match(track_title, track_artist, track_dur_sec, src)
+            candidates.append({**src, "match_status": status, "match_reasons": reasons})
+    except Exception:
+        pass
+
+    for src in _search_ysearch_videos(query, limit=10):
+        vid = src.get("video_id")
+        if not vid or vid in seen:
+            continue
+        seen.add(vid)
+        status, reasons = _evaluate_source_match(track_title, track_artist, track_dur_sec, src)
+        candidates.append({**src, "match_status": status, "match_reasons": reasons})
+
+    def _cand_sort_key(c):
+        st_rank = 0 if c["match_status"] == "matched" else 1 if c["match_status"] == "warning" else 2
+        dur_diff = (
+            abs((c.get("duration_sec") or 0) - track_dur_sec)
+            if (c.get("duration_sec") and track_dur_sec)
+            else 999
+        )
+        ytm_rank = 0 if c.get("from_ytm") else 1
+        return (st_rank, dur_diff, ytm_rank)
+
+    candidates.sort(key=_cand_sort_key)
+    return jsonify({"candidates": candidates[:12]})
+
+
+@app.route("/api/queue/album", methods=["POST"])
+def enqueue_album_download():
+    data = request.get_json() or {}
+    album_meta = data.get("album") or {}
+    tracks = data.get("tracks") or []
+    if not isinstance(tracks, list) or len(tracks) == 0:
+        return jsonify({"error": "tracks list is required"}), 400
+
+    album_title = (album_meta.get("title") or "Unknown Album").strip()
+    album_artist = (
+        album_meta.get("album_artist") or album_meta.get("artist") or "Unknown Artist"
+    ).strip()
+    album_year = str(album_meta.get("year") or "").strip()[:4]
+    album_cover = (album_meta.get("cover_url") or "").strip()
+    total_tracks = int(album_meta.get("track_count") or len(tracks) or 0)
+
+    queued_jobs = []
+    skipped_count = 0
+
+    with QUEUE_LOCK:
+        for idx, item in enumerate(tracks):
+            url = (item.get("url") or "").strip()
+            video_id = (item.get("video_id") or "").strip()
+            if not url and video_id:
+                url = f"https://www.youtube.com/watch?v={video_id}"
+            if not url:
+                skipped_count += 1
+                continue
+
+            already = False
+            for existing in QUEUE_JOBS:
+                same_target = (video_id and existing.get("video_id") == video_id) or (
+                    existing.get("url") == url
+                )
+                if same_target and existing.get("status") in ACTIVE_JOB_STATUSES:
+                    already = True
+                    break
+            if already:
+                skipped_count += 1
+                continue
+
+            tn = item.get("track_number") or (idx + 1)
+            track_tag = f"{tn}/{total_tracks}" if total_tracks > 0 else str(tn)
+            job = {
+                "id": uuid.uuid4().hex,
+                "video_id": video_id,
+                "url": url,
+                "status": "queued",
+                "retry_count": 0,
+                "max_retries": MAX_SAVE_RETRIES,
+                "next_retry_at": 0,
+                "auto_enrich": False,
+                "title": (item.get("title") or f"Track {idx + 1}").strip(),
+                "artist": (item.get("artist") or album_artist).strip(),
+                "album_artist": album_artist,
+                "album": album_title,
+                "year": album_year,
+                "track_number": track_tag,
+                "cover_url": album_cover,
+                "fallback_cover_url": (item.get("thumbnail") or album_cover or "").strip(),
+                "relative_path": "",
+                "has_cover": False,
+                "error": "",
+                "created_at": time.time(),
+                "updated_at": time.time(),
+            }
+            QUEUE_JOBS.append(job)
+            queued_jobs.append(job)
+
+    if queued_jobs:
+        QUEUE_EVENT.set()
+
+    return (
+        jsonify(
+            {
+                "queued_count": len(queued_jobs),
+                "skipped_count": skipped_count,
+                "jobs": queued_jobs,
+            }
+        ),
+        201,
+    )
 
 
 @app.route("/api/file/<file_id>")

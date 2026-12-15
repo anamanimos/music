@@ -5,7 +5,7 @@ import shutil
 from difflib import SequenceMatcher
 import requests
 from PIL import Image
-from mutagen.id3 import ID3, ID3NoHeaderError, TIT2, TPE1, TPE2, TALB, TDRC, APIC
+from mutagen.id3 import ID3, ID3NoHeaderError, TIT2, TPE1, TPE2, TALB, TDRC, TRCK, APIC
 
 MB_HEADERS = {
     "User-Agent": "NavidromeStudioYTm3/1.0 (http://music.test)",
@@ -256,6 +256,7 @@ def tag_and_save_mp3(src_mp3, meta, library_dir):
     album_artist = (meta.get("album_artist") or artist).strip()
     album = (meta.get("album") or "Singles").strip()
     year = str(meta.get("year") or "").strip()[:4]
+    track_number = str(meta.get("track_number") or "").strip()
 
     cover_bytes = fetch_square_cover_bytes(
         meta.get("cover_url") or "", meta.get("fallback_cover_url") or ""
@@ -271,6 +272,7 @@ def tag_and_save_mp3(src_mp3, meta, library_dir):
     tags.delall("TPE2")
     tags.delall("TALB")
     tags.delall("TDRC")
+    tags.delall("TRCK")
     tags.delall("APIC")
 
     tags.add(TIT2(encoding=3, text=title))
@@ -279,6 +281,8 @@ def tag_and_save_mp3(src_mp3, meta, library_dir):
     tags.add(TALB(encoding=3, text=album))
     if year:
         tags.add(TDRC(encoding=3, text=year))
+    if track_number:
+        tags.add(TRCK(encoding=3, text=track_number))
     if cover_bytes:
         tags.add(
             APIC(

@@ -28,6 +28,7 @@ import CloudDownloadOutlinedIcon from '@material-ui/icons/CloudDownloadOutlined'
 import { Tooltip } from '@material-ui/core'
 import { RiPlayList2Fill, RiPlayListAddFill } from 'react-icons/ri'
 import SaveLibraryDialog, { ytm3Request } from '../ysearch/SaveLibraryDialog'
+import AlbumDownloadDialog from '../ysearch/AlbumDownloadDialog'
 import { findLocalSongMatch } from '../ysearch/localMatch'
 import subsonic from '../subsonic'
 import {
@@ -997,6 +998,9 @@ const SearchResults = () => {
 
   // YouTube search & queue state
   const [ytItems, setYtItems] = useState([])
+  const [ytAlbums, setYtAlbums] = useState([])
+  const [ytAlbumsLoading, setYtAlbumsLoading] = useState(false)
+  const [selectedYtAlbum, setSelectedYtAlbum] = useState(null)
   const [nextPage, setNextPage] = useState(null)
   const [ytLoading, setYtLoading] = useState(false)
   const [loadingMore, setLoadingMore] = useState(false)
@@ -1156,9 +1160,11 @@ const SearchResults = () => {
     const trimmed = urlQuery.trim()
     if (!trimmed) {
       setYtItems([])
+      setYtAlbums([])
       setNextPage(null)
       setYtError('')
       setYtLoading(false)
+      setYtAlbumsLoading(false)
       return undefined
     }
 
@@ -1168,8 +1174,30 @@ const SearchResults = () => {
 
     const timer = setTimeout(async () => {
       setYtLoading(true)
+      setYtAlbumsLoading(true)
       setYtError('')
       try {
+        const albumSearchPromise = fetch(
+          `/ytm3-api/album/search?q=${encodeURIComponent(trimmed)}&limit=12`,
+          { signal: controller.signal },
+        )
+          .then(async (r) => {
+            const ct = r.headers.get('content-type') || ''
+            if (!r.ok || !ct.includes('application/json')) return { albums: [] }
+            return r.json()
+          })
+          .then((d) => {
+            if (!controller.signal.aborted) {
+              setYtAlbums(d.albums || [])
+            }
+          })
+          .catch(() => {
+            if (!controller.signal.aborted) setYtAlbums([])
+          })
+          .finally(() => {
+            if (!controller.signal.aborted) setYtAlbumsLoading(false)
+          })
+
         const resp = await fetch(
           `/ysearch-api/search?q=${encodeURIComponent(trimmed)}&type=video&limit=20`,
           { signal: controller.signal },
@@ -1186,6 +1214,7 @@ const SearchResults = () => {
         }
         setYtItems((data.items || []).filter((i) => i.type === 'video'))
         setNextPage(data.nextPage || null)
+        await albumSearchPromise
       } catch (err) {
         if (err?.name === 'AbortError') return
         setYtError(err?.message || 'Unable to reach ysearch service')
@@ -1809,6 +1838,71 @@ const SearchResults = () => {
                 </div>
               </section>
             )}
+
+          {showYouTubeSection && (ytAlbumsLoading || ytAlbums.length > 0) && (
+            <section className={classes.section}>
+              <div className={classes.sectionHeader}>
+                <h2 className={classes.heading}>YouTube Albums</h2>
+                {ytAlbums.length > 0 && (
+                  <span className={classes.countBadge}>
+                    {ytAlbums.length} albums • klik untuk lihat lagu &amp; sumber
+                  </span>
+                )}
+              </div>
+              {ytAlbumsLoading && ytAlbums.length === 0 ? (
+                <div className={classes.stateCard}>
+                  <CircularProgress
+                    style={{ color: STUDIO_TOKENS.primary }}
+                    size={26}
+                  />
+                  <span>Mencari album...</span>
+                </div>
+              ) : (
+                <div className={classes.grid}>
+                  {ytAlbums.map((alb) => (
+                    <div
+                      key={alb.browse_id}
+                      role="button"
+                      tabIndex={0}
+                      className={classes.card}
+                      style={{ cursor: 'pointer' }}
+                      onClick={() => setSelectedYtAlbum(alb)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault()
+                          setSelectedYtAlbum(alb)
+                        }
+                      }}
+                    >
+                      <div className={classes.coverBox}>
+                        <img
+                          src={alb.cover_url}
+                          alt={alb.title}
+                          className={classes.coverImg}
+                        />
+                        <button
+                          type="button"
+                          aria-label={`Lihat album ${alb.title}`}
+                          className={classes.cardPlay}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            setSelectedYtAlbum(alb)
+                          }}
+                        >
+                          <CloudDownloadOutlinedIcon fontSize="small" />
+                        </button>
+                      </div>
+                      <h3 className={classes.songTitle}>{alb.title}</h3>
+                      <p className={classes.songArtist}>
+                        {alb.artist}
+                        {alb.year ? ` • ${alb.year}` : ''}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          )}
 
           {showYouTubeSection && (
             <section className={classes.section}>
@@ -2654,6 +2748,13 @@ const SearchResults = () => {
       <SaveLibraryDialog
         item={saveTarget}
         onClose={() => setSaveTarget(null)}
+      />
+
+      <AlbumDownloadDialog
+        album={selectedYtAlbum}
+        localSongs={localSongs}
+        queueJobs={queueState.jobs || []}
+        onClose={() => setSelectedYtAlbum(null)}
       />
     </div>
   )
