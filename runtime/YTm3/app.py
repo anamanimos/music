@@ -3,6 +3,7 @@ import re
 import glob
 import time
 import uuid
+import shutil
 import tempfile
 import logging
 import threading
@@ -74,15 +75,16 @@ def index():
 
 
 def _base_ydl_opts(format_selector=None):
+    node_path = os.environ.get("YTM3_NODE_PATH") or shutil.which("node")
     opts = {
         "quiet": True,
         "no_warnings": True,
         "noplaylist": True,
-        "extractor_args": {
-            "youtube": {
-                "player_client": ["android", "ios", "mweb", "web"],
-            }
+        "js_runtimes": {
+            "deno": {"path": None},
+            "node": {"path": node_path},
         },
+        "remote_components": ["ejs:github"],
     }
     if format_selector:
         opts["format"] = format_selector
