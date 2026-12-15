@@ -1,0 +1,10 @@
+{
+  "name": "sevencols-monitor-service",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Read-only server, Nginx/Apache websites, Docker, systemd, and live log monitoring dashboard for monitor.nams.my.id",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  }
+}

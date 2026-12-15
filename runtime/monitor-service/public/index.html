@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Sevencols Monitor • monitor.nams.my.id</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&family=Spline+Sans+Mono:wght@400;500;600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div id="loginView" class="login-screen hidden">
+      <div class="login-card">
+        <div class="brand-mark">
+          <span class="eq-bar"></span>
+          <span class="eq-bar"></span>
+          <span class="eq-bar"></span>
+        </div>
+        <h1>Sevencols Monitor</h1>
+        <p class="muted">Read-Only Server, Web &amp; Live Log Telemetry</p>
+        <form id="loginForm" class="login-form">
+          <label>
+            <span>Username</span>
+            <input id="loginUser" type="text" autocomplete="username" value="admin" required />
+          </label>
+          <label>
+            <span>Password</span>
+            <input id="loginPass" type="password" autocomplete="current-password" required />
+          </label>
+          <div id="loginError" class="login-error hidden"></div>
+          <button id="loginSubmit" type="submit" class="btn-primary">Sign In</button>
+        </form>
+      </div>
+    </div>
+
+    <div id="appView" class="app-shell hidden">
+      <aside class="sidebar">
+        <div class="sidebar-brand">
+          <div class="brand-mark sm">
+            <span class="eq-bar"></span>
+            <span class="eq-bar"></span>
+            <span class="eq-bar"></span>
+          </div>
+          <div>
+            <div class="brand-title">Server Monitor</div>
+            <div class="brand-sub mono">monitor.nams.my.id</div>
+          </div>
+        </div>
+
+        <nav class="nav-list" id="navTabs">
+          <button class="nav-item active" data-tab="overview">Overview</button>
+          <button class="nav-item" data-tab="websites">
+            Websites <span class="badge mono" id="navWebCount">0</span>
+          </button>
+          <button class="nav-item" data-tab="services">
+            Services &amp; Proc <span class="badge mono" id="navSvcCount">0</span>
+          </button>
+          <button class="nav-item" data-tab="docker">
+            Docker <span class="badge mono" id="navDockerCount">0</span>
+          </button>
+          <button class="nav-item" data-tab="logs">
+            Live Logs <span class="live-dot" id="navLiveDot"></span>
+          </button>
+        </nav>
+
+        <div class="sidebar-foot">
+          <div class="ro-pill">READ-ONLY MODE</div>
+          <div class="foot-meta mono" id="sidebarHost">-</div>
+          <div class="foot-meta mono" id="sidebarUptime">Uptime: -</div>
+        </div>
+      </aside>
+
+      <div class="main-wrap">
+        <header class="topbar">
+          <div class="topbar-left">
+            <button id="mobileMenuBtn" class="btn-ghost mobile-only" aria-label="Menu">☰</button>
+            <div>
+              <div class="page-heading" id="pageTitle">Overview</div>
+              <div class="page-sub mono" id="lastSyncText">Memuat data...</div>
+            </div>
+          </div>
+          <div class="topbar-actions">
+            <select id="refreshIntervalSelect" class="select-ctrl mono" title="Auto-refresh interval">
+              <option value="5000">Auto: 5s</option>
+              <option value="10000" selected>Auto: 10s</option>
+              <option value="30000">Auto: 30s</option>
+              <option value="0">Manual</option>
+            </select>
+            <button id="refreshNowBtn" class="btn-secondary">Refresh Web &amp; Metrics</button>
+            <button id="logoutBtn" class="btn-ghost">Logout</button>
+          </div>
+        </header>
+
+        <main class="content">
+          <!-- KPI Strip -->
+          <section class="kpi-grid">
+            <div class="kpi-card">
+              <div class="kpi-label">CPU Load</div>
+              <div class="kpi-val mono" id="kpiCpu">-</div>
+              <div class="kpi-sub mono" id="kpiCpuSub">-</div>
+              <div class="bar-track"><div class="bar-fill" id="barCpu" style="width:0%"></div></div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Memory (RAM)</div>
+              <div class="kpi-val mono" id="kpiRam">-</div>
+              <div class="kpi-sub mono" id="kpiRamSub">-</div>
+              <div class="bar-track"><div class="bar-fill" id="barRam" style="width:0%"></div></div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Root Disk</div>
+              <div class="kpi-val mono" id="kpiDisk">-</div>
+              <div class="kpi-sub mono" id="kpiDiskSub">-</div>
+              <div class="bar-track"><div class="bar-fill" id="barDisk" style="width:0%"></div></div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Websites (Nginx/Apache)</div>
+              <div class="kpi-val mono" id="kpiWeb">-</div>
+              <div class="kpi-sub mono" id="kpiWebSub">-</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Systemd &amp; Docker</div>
+              <div class="kpi-val mono" id="kpiInfra">-</div>
+              <div class="kpi-sub mono" id="kpiInfraSub">-</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Network Traffic</div>
+              <div class="kpi-val mono" id="kpiNet">-</div>
+              <div class="kpi-sub mono" id="kpiNetSub">-</div>
+            </div>
+          </section>
+
+          <!-- OVERVIEW TAB -->
+          <section id="tab-overview" class="tab-panel">
+            <div id="alertsBox" class="panel hidden">
+              <div class="panel-head">
+                <h2>Perhatian / Anomali Terdeteksi</h2>
+                <span class="badge warn mono" id="alertCountBadge">0</span>
+              </div>
+              <div id="alertsList" class="alerts-grid"></div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-head">
+                <h2>Sevencols Music Stack</h2>
+                <span class="muted mono" id="ytmSummaryBadge">Checking...</span>
+              </div>
+              <div id="musicGrid" class="music-grid"></div>
+              <div id="ytmErrorsBox" class="sub-box hidden">
+                <div class="sub-title">Antrean YTm3 Gagal / Retrying Terbaru</div>
+                <div id="ytmErrorsList"></div>
+              </div>
+            </div>
+
+            <div class="two-col">
+              <div class="panel">
+                <div class="panel-head">
+                  <h2>Storage Mounts</h2>
+                </div>
+                <div id="disksList" class="disks-list"></div>
+              </div>
+              <div class="panel">
+                <div class="panel-head">
+                  <h2>Top Memory Processes</h2>
+                  <button class="btn-link" data-jump-tab="services">Lihat Semua</button>
+                </div>
+                <div class="table-wrap">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        <th>PID</th>
+                        <th>User</th>
+                        <th>CPU</th>
+                        <th>RAM</th>
+                        <th>Command</th>
+                      </tr>
+                    </thead>
+                    <tbody id="overviewTopProcs"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- WEBSITES TAB -->
+          <section id="tab-websites" class="tab-panel hidden">
+            <div class="panel">
+              <div class="panel-head wrap">
+                <div>
+                  <h2>Nginx &amp; Apache Virtual Hosts</h2>
+                  <p class="muted">Probe langsung ke origin lokal (:8100 Nginx / :8090 Apache) &amp; deteksi log Laravel/Web</p>
+                </div>
+                <input id="webSearchInput" class="search-input" type="search" placeholder="Cari domain / PHP / proxy..." />
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Status</th>
+                      <th>Domain</th>
+                      <th>Stack</th>
+                      <th>Target / Root</th>
+                      <th>Latency</th>
+                      <th>Logs</th>
+                    </tr>
+                  </thead>
+                  <tbody id="websitesTableBody"></tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+
+          <!-- SERVICES & PROCESSES TAB -->
+          <section id="tab-services" class="tab-panel hidden">
+            <div class="panel">
+              <div class="panel-head wrap">
+                <h2>Systemd Services</h2>
+                <input id="svcSearchInput" class="search-input" type="search" placeholder="Filter service..." />
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>State</th>
+                      <th>Service</th>
+                      <th>PID</th>
+                      <th>Memory</th>
+                      <th>Restarts</th>
+                      <th>Live Log</th>
+                    </tr>
+                  </thead>
+                  <tbody id="systemdTableBody"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-head">
+                <h2>Top 30 Processes (Termasuk PM2, Node, Python, MariaDB)</h2>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>PID</th>
+                      <th>User</th>
+                      <th>CPU %</th>
+                      <th>RAM</th>
+                      <th>Uptime</th>
+                      <th>Command</th>
+                    </tr>
+                  </thead>
+                  <tbody id="processesTableBody"></tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+
+          <!-- DOCKER TAB -->
+          <section id="tab-docker" class="tab-panel hidden">
+            <div class="panel">
+              <div class="panel-head wrap">
+                <h2>Docker Containers (CasaOS &amp; Custom)</h2>
+                <input id="dockerSearchInput" class="search-input" type="search" placeholder="Cari container..." />
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>State</th>
+                      <th>Container</th>
+                      <th>Image</th>
+                      <th>CPU</th>
+                      <th>Memory</th>
+                      <th>Ports</th>
+                      <th>Live Log</th>
+                    </tr>
+                  </thead>
+                  <tbody id="dockerTableBody"></tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+
+          <!-- LIVE LOGS TAB -->
+          <section id="tab-logs" class="tab-panel hidden">
+            <div class="panel log-panel">
+              <div class="log-toolbar">
+                <select id="logSourceSelect" class="select-ctrl log-select"></select>
+                <input id="logFilterInput" class="search-input" type="search" placeholder="Filter teks log..." />
+                <label class="toggle-chip">
+                  <input id="logErrorsOnly" type="checkbox" />
+                  <span>Error / 5xx Only</span>
+                </label>
+                <button id="logPauseBtn" class="btn-secondary">Pause Stream</button>
+                <button id="logClearBtn" class="btn-ghost">Clear</button>
+                <button id="logDownloadBtn" class="btn-ghost">Download</button>
+              </div>
+              <div class="log-meta-bar mono">
+                <span id="logStatusBadge">Idle</span>
+                <span id="logLineCount">0 lines</span>
+              </div>
+              <pre id="logTerminal" class="log-terminal mono"></pre>
+            </div>
+          </section>
+        </main>
+      </div>
+    </div>
+
+    <script src="/app.js"></script>
+  </body>
+</html>
