@@ -190,7 +190,7 @@ function serveStatic(req, res, pathname) {
   const contentType = MIME_TYPES[ext] || 'application/octet-stream'
   res.writeHead(200, {
     'Content-Type': contentType,
-    'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=300',
+    'Cache-Control': 'no-cache, no-store, must-revalidate',
     'X-Content-Type-Options': 'nosniff',
   })
   fs.createReadStream(finalPath).pipe(res)
