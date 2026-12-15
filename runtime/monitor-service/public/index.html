@@ -23,16 +23,37 @@
         <h1>Sevencols Monitor</h1>
         <p class="muted">Read-Only Server, Web &amp; Live Log Telemetry</p>
         <form id="loginForm" class="login-form">
-          <label>
-            <span>Username</span>
-            <input id="loginUser" type="text" autocomplete="username" value="admin" required />
+          <label class="pin-label">
+            <span>Masukkan PIN Akses</span>
+            <input
+              id="loginPin"
+              class="pin-input mono"
+              type="password"
+              inputmode="numeric"
+              pattern="[0-9]*"
+              maxlength="12"
+              placeholder="••••"
+              autocomplete="one-time-code"
+              autofocus
+              required
+            />
           </label>
-          <label>
-            <span>Password</span>
-            <input id="loginPass" type="password" autocomplete="current-password" required />
-          </label>
+          <div class="pin-pad" id="pinPad">
+            <button type="button" class="pin-key mono" data-pin-key="1">1</button>
+            <button type="button" class="pin-key mono" data-pin-key="2">2</button>
+            <button type="button" class="pin-key mono" data-pin-key="3">3</button>
+            <button type="button" class="pin-key mono" data-pin-key="4">4</button>
+            <button type="button" class="pin-key mono" data-pin-key="5">5</button>
+            <button type="button" class="pin-key mono" data-pin-key="6">6</button>
+            <button type="button" class="pin-key mono" data-pin-key="7">7</button>
+            <button type="button" class="pin-key mono" data-pin-key="8">8</button>
+            <button type="button" class="pin-key mono" data-pin-key="9">9</button>
+            <button type="button" class="pin-key pin-fn" data-pin-key="clear">Clear</button>
+            <button type="button" class="pin-key mono" data-pin-key="0">0</button>
+            <button type="button" class="pin-key pin-fn" data-pin-key="back">⌫</button>
+          </div>
           <div id="loginError" class="login-error hidden"></div>
-          <button id="loginSubmit" type="submit" class="btn-primary">Sign In</button>
+          <button id="loginSubmit" type="submit" class="btn-primary">Buka Monitor</button>
         </form>
       </div>
     </div>

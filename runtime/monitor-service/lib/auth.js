@@ -33,12 +33,11 @@ function loadEnvFile(envPath) {
 
 function getAuthConfig(serviceDir) {
   loadEnvFile(path.join(serviceDir, '.env'))
-  const username = (process.env.MONITOR_USERNAME || 'admin').trim()
-  const password = (process.env.MONITOR_PASSWORD || '').trim()
+  const pin = (process.env.MONITOR_PIN || process.env.MONITOR_PASSWORD || '').trim()
   const secret =
     (process.env.MONITOR_SESSION_SECRET || '').trim() ||
     crypto.randomBytes(32).toString('hex')
-  return { username, password, secret }
+  return { pin, secret }
 }
 
 function safeEqual(a, b) {

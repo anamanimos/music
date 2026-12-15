@@ -210,37 +210,36 @@ const server = http.createServer(async (req, res) => {
       const user = getAuthenticatedUser(req, AUTH_CFG)
       sendJson(res, 200, {
         authenticated: Boolean(user),
-        username: user?.u || null,
-        configured: Boolean(AUTH_CFG.password),
+        mode: 'pin',
+        configured: Boolean(AUTH_CFG.pin),
       })
       return
     }
 
     if (pathname === '/api/auth/login' && req.method === 'POST') {
-      if (!AUTH_CFG.password) {
-        sendJson(res, 503, { error: 'Monitor credentials are not configured on server' })
+      if (!AUTH_CFG.pin) {
+        sendJson(res, 503, { error: 'Monitor PIN is not configured on server' })
         return
       }
       const ip = getClientIp(req)
       const rl = checkRateLimit(ip)
       if (!rl.allowed) {
-        sendJson(res, 429, { error: 'Terlalu banyak percobaan login. Coba lagi 10 menit.' })
+        sendJson(res, 429, { error: 'Terlalu banyak percobaan PIN. Coba lagi 10 menit.' })
         return
       }
       const body = await readJsonBody(req)
-      const okUser = safeEqual(body.username || '', AUTH_CFG.username)
-      const okPass = safeEqual(body.password || '', AUTH_CFG.password)
-      if (!okUser || !okPass) {
+      const okPin = safeEqual(String(body.pin ?? '').trim(), AUTH_CFG.pin)
+      if (!okPin) {
         recordFailedLogin(ip)
-        sendJson(res, 401, { error: 'Username atau password salah' })
+        sendJson(res, 401, { error: 'PIN salah' })
         return
       }
       clearFailedLogin(ip)
-      const token = signSession(AUTH_CFG.username, AUTH_CFG.secret)
+      const token = signSession('monitor', AUTH_CFG.secret)
       sendJson(
         res,
         200,
-        { authenticated: true, username: AUTH_CFG.username },
+        { authenticated: true },
         { 'Set-Cookie': buildCookieHeader(token, req, Math.floor(SESSION_TTL_MS / 1000)) },
       )
       return

@@ -68,6 +68,7 @@ function showLogin() {
   closeLogStream()
   el('appView').classList.add('hidden')
   el('loginView').classList.remove('hidden')
+  setTimeout(() => el('loginPin')?.focus(), 50)
 }
 
 function showApp() {
@@ -578,28 +579,47 @@ el('logDownloadBtn').addEventListener('click', () => {
   URL.revokeObjectURL(url)
 })
 
-el('loginForm').addEventListener('submit', async (e) => {
-  e.preventDefault()
+async function submitPinLogin() {
+  const pin = (el('loginPin').value || '').trim()
+  if (!pin) return
   el('loginError').classList.add('hidden')
   el('loginSubmit').disabled = true
   try {
     await apiJson('/api/auth/login', {
       method: 'POST',
-      body: JSON.stringify({
-        username: el('loginUser').value.trim(),
-        password: el('loginPass').value,
-      }),
+      body: JSON.stringify({ pin }),
     })
-    el('loginPass').value = ''
+    el('loginPin').value = ''
     showApp()
     await fetchOverview(true)
     startPolling()
   } catch (err) {
     el('loginError').textContent = err.message
     el('loginError').classList.remove('hidden')
+    el('loginPin').select()
   } finally {
     el('loginSubmit').disabled = false
   }
+}
+
+el('pinPad').addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-pin-key]')
+  if (!btn) return
+  const key = btn.dataset.pinKey
+  const input = el('loginPin')
+  if (key === 'clear') {
+    input.value = ''
+  } else if (key === 'back') {
+    input.value = input.value.slice(0, -1)
+  } else if (input.value.length < 12) {
+    input.value += key
+  }
+  input.focus()
+})
+
+el('loginForm').addEventListener('submit', (e) => {
+  e.preventDefault()
+  submitPinLogin()
 })
 
 el('logoutBtn').addEventListener('click', async () => {

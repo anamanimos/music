@@ -102,6 +102,45 @@ h1, h2, h3, .page-heading, .brand-title {
   border-color: var(--accent);
 }
 
+.pin-label {
+  text-align: center;
+}
+
+.pin-input {
+  text-align: center;
+  font-size: 24px !important;
+  letter-spacing: 0.45em;
+  padding: 13px 16px !important;
+}
+
+.pin-pad {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.pin-key {
+  background: var(--bg-surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 11px 0;
+  font-size: 17px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.12s, border-color 0.12s;
+}
+
+.pin-key:hover {
+  background: var(--bg-hover);
+  border-color: var(--border-hover);
+}
+
+.pin-key.pin-fn {
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
 .login-error {
   background: rgba(239, 68, 68, 0.14);
   border: 1px solid rgba(239, 68, 68, 0.4);
